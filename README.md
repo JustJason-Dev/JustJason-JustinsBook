@@ -1,4 +1,4 @@
-# Justin's Book v0.1.1 — Kindness.exe Project
+# Justin's Book v0.2.0 — Kindness.exe Project
 
 A teacher resource studio created for the Kindness.exe Project by JustJason Designs. **Justin's Book** is the app name.
 
@@ -11,7 +11,7 @@ A teacher resource studio created for the Kindness.exe Project by JustJason Desi
 6. Export editable PowerPoint and Word files, printable worksheets/lesson plans, or an alignment matrix CSV.
 
 ### Publish the static PWA
-The files index.html, style.css, data.js, engine.js, exports.js, app.js, sw.js, manifest.webmanifest, favicon.ico, icon.png, icon-32.png, icon-192.png, icon-512.png, icon-maskable-512.png and apple-touch-icon.png can be uploaded to any static web host (including GitHub Pages). Use HTTPS. Open the hosted URL, then choose your browser's app installation option if available. The optional AI server will not run on GitHub Pages.
+Upload the entire app folder (excluding .catalog-cache, test-output and any private backups) to any static web host, including GitHub Pages. Keep the JS files, framework index, icon files and standards-packs folder together. Do not publish generated standards packs unless their redistribution is authorized. Use HTTPS. Open the hosted URL, then choose your browser's app installation option if available. The optional AI server will not run on GitHub Pages.
 
 ### Updating from the previous release
 The app is now called Justin's Book. Its installed web app identity remains the same on the same URL, and the legacy browser workspace is automatically read if a new-brand workspace is not present. Existing local data is not removed. If moving the app to another domain or browser, export and restore a workspace backup. Some browsers may take time to refresh the installed name or icon; remove/reinstall the home-screen shortcut if needed after making a backup.
@@ -42,15 +42,48 @@ The API key stays in the server environment, never in browser code or local stor
 - 11 offline topic packs (money, fractions, addition and subtraction, multiplication and division, telling time, reading comprehension, opinion writing, traits, plant growth, handwashing and emotions).
 - Other topics generate clearly labeled, editable template drafts rather than fabricated factual content. Question counts are capped by the available offline pack.
 - Optional server-side AI for arbitrary-topic generation. AI responses are draft content needing educator review. Real external AI requests were not tested without credentials.
-- State selector for all 50 states and Washington, DC; searchable starter standards catalog, CSV/JSON import, manual entry, and source/version metadata.
-- 32 Ohio starter standards (selected math, ELA, science, and one extended ELA entry). These are paraphrased summaries and **not** a complete Ohio catalog. Other states require official imports or manual entry; the app does not automatically download current complete state catalogs.
-- 41 customizable example goal templates across reading, writing, math, communication, social/emotional skills, executive functioning, adaptive/daily living, transition/vocational, and motor/access.
+- Nationwide standards framework directory for all 50 states and Washington, DC; 4,339 framework listings, of which 3,474 were marked Published by the Achievement Standards Network on Dec. 17, 2026. Search framework titles/status, select documents, download original JSON, import source records, filter standards by grade/subject and track loaded coverage.
+- 32 Ohio starter standards remain preloaded. The full text of the 4,339 source frameworks is not bundled. To populate state catalogs, load selected frameworks from the public source, import direct JSON/CASE/CSV files, or prepare portable state packs using the included downloader. ASN Published is its repository status, not proof of the latest official adoption. Some state frameworks or subjects may be absent.
+- 305 customizable original measurable example goal templates across 31 categories, including reading foundations and comprehension, written expression, number sense, calculation, functional mathematics, science, social studies, AAC, receptive communication, social participation, emotional regulation, independent living, community safety, transition, self-advocacy, assistive technology, health and digital access. Shared templates work across all states; teachers may create additional state-scoped individualized goals. These are not an official list of IEP goals.
 - Independent activity-level standard and IEP links, rationale, teacher review, bulk draft assignment, and cross-resource alignment matrix.
 - Separate student and teacher export files. Student copies omit goal text, alignment references and answers; teacher files include them and label unreviewed links as drafts.
-- Local browser workspace storage, JSON backup and restore.
+- Local browser workspace storage, IndexedDB catalog storage for large standards banks, migration of existing imported records, JSON backup/restore and state catalog export. Browser quota and device limits still apply.
+
+## Nationwide standards directory and downloads
+
+Justin's Book now includes the entire public **framework listing index** retrieved from the Achievement Standards Network (ASN), covering every U.S. state and DC. Its 4,339 listings include 3,474 with repository status Published as well as deprecated and draft frameworks. This is a directory, not a claim that the latest complete legal standards from every state are bundled.
+
+1. In Content Studio choose the state, then click **Browse / load state frameworks**, or go to State standards → Load frameworks.
+2. Search by title, year or framework ID. Published is the default status. Select one or more matching frameworks. You can select all matching frameworks for a state, but large imports are slow.
+3. For one-click retrieval run `node server.mjs` and open http://127.0.0.1:8787. No AI key or paid standards subscription is needed for these public downloads. The local server retrieves the selected public ASN JSON; the app transforms standards into individual linked items preserving original text, ID, grade range, document status, version, source and attribution. Cancel after the current document at any time; successful imports persist.
+4. If using GitHub Pages without the optional server, click **Download full JSON** next to a framework, then import the downloaded file from the State standards page. You may also import CASE packages obtained from an authorized official provider such as the state agency or Satchel Rosetta Exchange.
+5. **State coverage** distinguishes loaded individual standards from available framework listings. It does not claim verified completeness. Confirm the school year, official issuing agency and applicable general/alternate framework.
+
+### Prepare automatic state packs for a hosted app
+A free public download does not automatically mean unrestricted redistribution. Review the ASN terms and each framework's rights before generating or publishing packs. For use you are authorized to make, the included Node utility automatically downloads and normalizes public frameworks, with resumable per-document caching.
+
+```bash
+# One state's published frameworks:
+node tools/download-frameworks.mjs --state OH --accept-source-terms
+# All 51 jurisdictions' published framework listings (potentially hours; resume by rerunning):
+node tools/download-frameworks.mjs --all --accept-source-terms
+# Optional targeted test:
+node tools/download-frameworks.mjs --state OH --match Mathematics --limit 1 --accept-source-terms
+```
+
+It writes `standards-packs/OH.json` (or the selected state code), updates `standards-packs/manifest.json` with actual record/framework counts, and stores per-framework progress under the ignored `.catalog-cache` directory. If source requests fail, retry the command; cached documents are reused and a failure report is written. Use `--include-archive` only if you intentionally want historical draft/deprecated frameworks. The directory reflects a snapshot, not a live official inventory. Select a state in the app to automatically load a prepared state pack if one is hosted. Do not place private workspace backups in the public app directory.
+
+### Source and rights
+- Achievement Standards Network public jurisdiction directory: https://asn.desire2learn.com/resources/ASNJurisdiction
+- ASN full download information: https://asn.desire2learn.com/content/full-standards-download
+- ASN terms: https://asn.desire2learn.com/legal/terms
+- Alternative CASE provider: https://rosetta.commongoodlt.com
+- CASE information: https://www.1edtech.org/standards/case
+
+ASN public standards are usually supplied under CC BY 3.0 US, according to its general terms, but individual documents can have different licensing or source conditions. Retain attribution, rights, original source and version. Justin's Book does not distribute the source framework text in the base release; the teacher/developer may use source downloads under applicable rights. The included index is factual metadata, not a replacement for official standards.
 
 ## Standards import
-Open **State standards → Import standards (CSV / JSON)**. The JSON format is an array of records:
+Open **State standards → Import CSV / JSON / CASE / ASN**. ASN full RDF/JSON files and CASE framework packages are recognized automatically, and ordinary CSV/JSON files remain supported. The JSON format is an array of records:
 ```json
 [
   {
@@ -66,7 +99,7 @@ Open **State standards → Import standards (CSV / JSON)**. The JSON format is a
   }
 ]
 ```
-CSV uses the same column names. Required: state abbreviation, grade (Pre-K, K, 1–12), one subject from the app's subject list, official code, accurate description, official HTTP(S) source and version. Kind can be General, Extended, Alternate, or Other. Up to 20,000 input rows per import; local browser storage capacity may be smaller. Duplicate code/version/type records and invalid rows are skipped. Import only material you are authorized to use, confirm its source/version, and verify the records against current state documents. Resource projects preserve a copy of the linked records so later bank changes don't silently rewrite old drafts.
+CSV uses the same column names. Required: state abbreviation, grade (Pre-K, K, 1–12), one subject from the app's subject list, official code, accurate description, official HTTP(S) source and version. Kind can be General, Extended, Alternate, or Other. Up to 300,000 records per import (file size cap 220 MB). IndexedDB is used for imported standards when supported; device quota and memory constraints may be smaller. Duplicate code/version/type records and invalid rows are skipped. Import only material you are authorized to use, confirm its source/version, and verify the records against current state documents. Resource projects preserve a copy of the linked records so later bank changes don't silently rewrite old drafts.
 
 Sources:
 - US Department of Education state agencies: https://www.ed.gov/about/contact-us/state-contacts
@@ -83,7 +116,7 @@ IEP goals are individualized, not standardized state requirements. The goal bank
 The app is a prototype planning tool and does not claim FERPA or IDEA compliance. Do not store personally identifying student data. Teacher exports and workspace backups may contain sensitive goal text and should not be shared with students. Store backups in an appropriate protected location.
 
 ## Validation
-Core generation was exercised against the money topic and custom-topic drafts. ZIP/XML integrity and readback of DOCX and PPTX files were checked with python-docx/python-pptx, and exported CSV review data was verified. Student/teacher content separation was checked. JavaScript syntax and the local server's no-key response were checked. An end-to-end browser UI test could not be run in the build environment because the browser executable was unavailable. Test the app in your browser before relying on it.
+Core generation was exercised against the money topic and custom-topic drafts. ZIP/XML integrity and readback of DOCX and PPTX files were checked with python-docx/python-pptx, and exported CSV review data was verified. Student/teacher content separation was checked. JavaScript syntax and the local server's no-key response were checked. The new parser was exercised using the real public Ohio mathematics framework (775 statements), multi-grade records and a synthetic CASE fixture; the local public source download endpoint was also exercised. An end-to-end browser UI test could not be run in the build environment because the browser executable was unavailable. Test the app in your browser before relying on it.
 
 ## Credits
 JustJason Designs · Kindness.exe Project · https://github.com/JustJason-Dev

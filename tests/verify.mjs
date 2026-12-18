@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 fs.mkdirSync("test-output",{recursive:true});
 const box={console,TextEncoder,URL,crypto:globalThis.crypto,write:(p,data)=>fs.writeFileSync("./test-output/"+p,data),assert};
 vm.createContext(box);
-for(const f of ["data.js","engine.js","exports.js"])vm.runInContext(fs.readFileSync("./"+f,"utf8"),box,{filename:f});
+for(const f of ["data.js","goals-expanded.js","engine.js","exports.js"])vm.runInContext(fs.readFileSync("./"+f,"utf8"),box,{filename:f});
 vm.runInContext(`
 const s=BUILTIN_STANDARDS.find(x=>x.code==="2.MD.8");
 const g={...BUILTIN_GOALS.find(x=>x.title==="Coin values"),id:"goal-test",title:"Individual coin identification",kind:"Individualized"};

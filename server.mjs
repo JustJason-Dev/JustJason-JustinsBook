@@ -6,15 +6,32 @@ import path from "node:path";
 const root=path.dirname(fileURLToPath(import.meta.url));
 const port=Number(process.env.PORT||8787);
 const key=process.env.OPENAI_API_KEY,model=process.env.OPENAI_MODEL;
-const staticFiles={"index.html":"text/html; charset=utf-8","style.css":"text/css; charset=utf-8","data.js":"application/javascript","engine.js":"application/javascript","exports.js":"application/javascript","app.js":"application/javascript","sw.js":"application/javascript","manifest.webmanifest":"application/manifest+json","favicon.ico":"image/x-icon","icon.png":"image/png","icon-32.png":"image/png","apple-touch-icon.png":"image/png","icon-maskable-512.png":"image/png","icon-192.png":"image/png","icon-512.png":"image/png"};
+const staticFiles={"index.html":"text/html; charset=utf-8","style.css":"text/css; charset=utf-8","data.js":"application/javascript","goals-expanded.js":"application/javascript","framework-index.js":"application/javascript","catalog.js":"application/javascript","engine.js":"application/javascript","exports.js":"application/javascript","app.js":"application/javascript","sw.js":"application/javascript","manifest.webmanifest":"application/manifest+json","favicon.ico":"image/x-icon","icon.png":"image/png","icon-32.png":"image/png","apple-touch-icon.png":"image/png","icon-maskable-512.png":"image/png","icon-192.png":"image/png","icon-512.png":"image/png"};
 const str={type:"string"},strings={type:"array",items:str};
 const activity={type:"object",additionalProperties:false,required:["type","title","content","answer","skill","minutes","standardIds","goalIds","rationale"],properties:{type:{type:"string",enum:["lesson","slides","worksheet","assessment"]},title:str,content:str,answer:str,skill:str,minutes:{type:"integer"},standardIds:strings,goalIds:strings,rationale:str}};
 const schema={type:"object",additionalProperties:false,required:["objective","materials","measurement","differentiation","activities"],properties:{objective:str,materials:str,measurement:str,differentiation:str,activities:{type:"array",items:activity}}};
 function json(res,status,value){res.writeHead(status,{"Content-Type":"application/json","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"});res.end(JSON.stringify(value))}
 let generating=false;
+const frameworkIndex=JSON.parse(await readFile(path.join(root,"framework-index.json"),"utf8"));
+const frameworkIds=new Set(Object.values(frameworkIndex).flatMap(arr=>arr.map(x=>x.id)));
+let downloading=false;
 const server=http.createServer(async(req,res)=>{
  try{
   const url=new URL(req.url,"http://localhost");
+  if(req.method==="GET"&&url.pathname==="/api/asn-framework"){
+   const id=url.searchParams.get("id");
+   if(!frameworkIds.has(id)){json(res,400,{error:"Framework ID is not in the public directory."});return}
+   if(req.headers.origin&&req.headers.origin!=="http://"+req.headers.host){json(res,403,{error:"Cross-origin request denied."});return}
+   if(downloading){json(res,429,{error:"Please wait for the current framework."});return}
+   downloading=true;
+   try{
+    const response=await fetch("https://asn.desire2learn.com/resources/"+id+"_full.json",{signal:AbortSignal.timeout(75000),redirect:"error"});
+    if(!response.ok){json(res,502,{error:"ASN returned "+response.status});return}
+    const reader=response.body.getReader();let chunks=[],size=0;while(true){const {value,done}=await reader.read();if(done)break;size+=value.byteLength;if(size>70000000){await reader.cancel();json(res,413,{error:"Framework too large. Download JSON manually and import it."});return}chunks.push(Buffer.from(value))}
+    const raw=JSON.parse(Buffer.concat(chunks).toString("utf8"));json(res,200,raw);
+   }catch(err){json(res,502,{error:"Public ASN source unavailable: "+(err?.message||"network error")})}finally{downloading=false}
+   return;
+  }
   if(req.method==="POST"&&url.pathname==="/api/generate"){
    const origin=req.headers.origin,host=req.headers.host;
    if(origin&&origin!=="http://"+host){json(res,403,{error:"Cross-origin generation is disabled."});return}
@@ -37,6 +54,7 @@ const server=http.createServer(async(req,res)=>{
   }
   if(req.method!=="GET"&&req.method!=="HEAD"){json(res,405,{error:"Method not allowed."});return}
   const name=url.pathname==="/"?"index.html":url.pathname.slice(1);
+  if(/^standards-packs\/(?:manifest|[A-Z]{2})\.json$/.test(name)){try{const content=await readFile(path.join(root,name));res.writeHead(200,{"Content-Type":"application/json","Cache-Control":"no-cache","X-Content-Type-Options":"nosniff"});res.end(req.method==="HEAD"?undefined:content)}catch{json(res,404,{error:"No prepared pack for this state."})}return}
   if(!Object.hasOwn(staticFiles,name)){json(res,404,{error:"Not found"});return}
   const content=await readFile(path.join(root,name));res.writeHead(200,{"Content-Type":staticFiles[name],"X-Content-Type-Options":"nosniff","Cache-Control":"no-cache"});res.end(req.method==="HEAD"?undefined:content);
  }catch(e){if(!res.headersSent)json(res,500,{error:"Server could not complete the request."});else res.end()}
