@@ -1,20 +1,20 @@
 "use strict";
 const $=s=>document.querySelector(s);
 const view=$("#view"),modal=$("#modal"),modalContent=$("#modalContent");
-const defaults=()=>({state:"OH",grade:"2",subject:"Mathematics",level:"Core",topic:"",objective:"",duration:45,questions:8,slideCount:6,types:["lesson","slides","worksheet"],supports:["Visual instructions"],notes:"",standardIds:[],goalIds:[]});
+const defaults=()=>({state:"OH",grade:"2",subject:"Mathematics",level:"Core",topic:"",objective:"",duration:45,questions:8,slideCount:6,types:["lesson","slides","worksheet"],supports:["Visual instructions"],notes:"",standardIds:[],goalIds:[],iepId:""});
 const STORAGE_KEY="justins-book-v1";
 const LEGACY_STORAGE_KEY="lessonloft-v1";
 let storageWarning=false;
 let catalogStore=null;
 let catalogReady=false;
-let db={config:defaults(),projects:[],standards:[],goals:[],settings:{},version:1};
+let db={config:defaults(),projects:[],standards:[],goals:[],ieps:[],settings:{},version:1};
 try{let data=JSON.parse((localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_STORAGE_KEY))||"null");if(data&&data.version===1)db={...db,...data,config:{...defaults(),...data.config}}}catch{storageWarning=true}
 let route="studio",activeId=null,activeTab="all";
 const allStandards=()=>[...BUILTIN_STANDARDS,...db.standards];
 const goalsFor=state=>allGoals().filter(g=>!g.state||g.state==="ALL"||g.state===state);
 const allGoals=()=>[...BUILTIN_GOALS,...db.goals];
 const project=()=>db.projects.find(x=>x.id===activeId);
-function save(){try{localStorage.setItem(STORAGE_KEY,JSON.stringify(catalogStore?{...db,standards:[]}:db));storageWarning=false;$("#saveStatus").innerHTML="<i></i> Saved on this device"}catch{storageWarning=true;$("#saveStatus").textContent="Storage unavailable — export backup"}$("#resourceCount").textContent=db.projects.length}
+function save(){try{localStorage.setItem(STORAGE_KEY,JSON.stringify(catalogStore?{...db,standards:[]}:db));storageWarning=false;$("#saveStatus").innerHTML="<i></i> Saved on this device"}catch{storageWarning=true;$("#saveStatus").textContent="Storage unavailable — export backup"}$("#resourceCount").textContent=db.projects.length;if(route==="studio")updateStudioReadiness()}
 async function initializeWorkspace(){
  view.innerHTML='<section class="panel"><h2>Opening your workspace…</h2><p>Loading saved standards and resources.</p></section>';
  try{
@@ -26,33 +26,45 @@ async function initializeWorkspace(){
  catalogReady=true;save();selectRoute("studio");void autoLoadStatePack(db.config.state);
  if(!catalogStore)toast("Large catalogs need browser IndexedDB. Small imports still use local storage.");
 }
-async function commitCatalog(records=[],deletions=[],replace=false){
+let catalogQueue=Promise.resolve();
+function commitCatalog(records=[],deletions=[],replace=false){const task=catalogQueue.then(()=>commitCatalogNow(records,deletions,replace));catalogQueue=task.catch(()=>{});return task;}
+async function commitCatalogNow(records=[],deletions=[],replace=false){
  if(!catalogReady)throw Error("Catalog is still loading.");
  let removed=new Set(deletions),next=uniqueById([...(replace?[]:db.standards.filter(x=>!removed.has(x.id))),...records]);
  if(catalogStore)await catalogWrite(catalogStore,records,deletions,replace);
  else{try{localStorage.setItem(STORAGE_KEY,JSON.stringify({...db,standards:next}))}catch{throw Error("Browser storage is full or disabled. Run the app in a browser with IndexedDB enabled.")}}
  db.standards=next;save();
 }
-let loadingStatePack=new Set();
+let loadingStatePack=new Set(),statePackManifest=null;
 async function autoLoadStatePack(state){
  if(loadingStatePack.has(state)||location.protocol==="file:")return;
  loadingStatePack.add(state);
  try{
   const manifestResponse=await fetch("./standards-packs/manifest.json",{cache:"no-store"});
   if(!manifestResponse.ok)return;
-  const manifest=await manifestResponse.json(),pack=manifest.states?.[state];
-  if(!pack||pack.file!==state+".json"||db.settings?.statePackVersions?.[state]===pack.revision)return;
-  const response=await fetch("./standards-packs/"+pack.file);if(!response.ok)throw Error("Pack file missing");
-  const rows=await response.json();if(!Array.isArray(rows)||rows.length!==pack.records||rows.some(x=>x.state!==state||typeof x.id!=="string"||typeof x.description!=="string"||!safeUrl(x.source)))throw Error("Invalid state pack");
-  const existing=new Set(allStandards().map(x=>x.id)),newRows=rows.filter(x=>!existing.has(x.id));
-  if(newRows.length)await commitCatalog(newRows);
+  const manifest=await manifestResponse.json(),pack=manifest.states?.[state];statePackManifest=manifest;
+  if(!pack||db.settings?.statePackVersions?.[state]===pack.revision)return;
+  const parts=Array.isArray(pack.files)?pack.files:[{file:pack.file,records:pack.records}];
+  const existing=new Set(db.standards.filter(x=>x.state===state).map(x=>x.id));
+  let loaded=0;
+  toast("Loading "+STATES[state]+" standards…");
+  for(const part of parts){
+   if(typeof part.file!=="string"||!(new RegExp("^"+state+"(?:-[0-9]+)?\\.json$")).test(part.file))throw Error("Invalid state pack filename");
+   const response=await fetch("./standards-packs/"+part.file);if(!response.ok)throw Error("Pack file missing: "+part.file);
+   const rows=unpackStateChunk(await response.json());if(rows.length!==part.records||rows.some(x=>x.state!==state||typeof x.id!=="string"||typeof x.description!=="string"||!safeUrl(x.source)))throw Error("Invalid state pack");
+   const fresh=rows.filter(x=>!existing.has(x.id));if(fresh.length)await commitCatalog(fresh);
+   for(const row of rows)existing.add(row.id);
+   loaded+=rows.length;
+   if(route==="standards"&&$("#catalogState")?.value===state)listStandards();
+  }
+  if(loaded!==pack.records)throw Error("Pack total mismatch");
   db.settings=db.settings||{};db.settings.statePackVersions={...db.settings.statePackVersions,[state]:pack.revision};save();
-  if(route==="studio"&&db.config.state===state)renderStudio();else if(route==="standards"&&$("#catalogState")?.value===state)listStandards();
-  toast(STATES[state]+" catalog ready: "+rows.length.toLocaleString()+" records in the prepared pack.");
- }catch(err){console.warn("State pack unavailable",err)}
+  loadingStatePack.delete(state);if(route==="studio"&&db.config.state===state&&!modal.open)renderStudio();else if(route==="standards"&&$("#catalogState")?.value===state)listStandards();
+  toast(STATES[state]+" catalog ready: "+loaded.toLocaleString()+" records in the bundled pack.");
+ }catch(err){console.warn("State pack unavailable",err);toast("Standards pack could not finish loading. Re-select the state to retry.")}
  finally{loadingStatePack.delete(state)}
 }
-function coverageFor(state){let frameworks=FRAMEWORK_INDEX[state]||[],published=frameworks.filter(x=>x.status==="Published"),imported=new Set(db.standards.filter(x=>x.state===state&&x.frameworkId).map(x=>x.frameworkId));return {frameworks,published,imported,publishedLoaded:published.filter(x=>imported.has(x.id)).length}}
+function coverageFor(state){let frameworks=FRAMEWORK_INDEX[state]||[],published=frameworks.filter(x=>x.status==="Published"),imported=new Set(db.standards.filter(x=>x.state===state&&x.frameworkId).map(x=>x.frameworkId));return {frameworks,published,imported,publishedLoaded:published.filter(x=>imported.has(x.id)).length,bundled:statePackManifest?.states?.[state]}}
 let timer;function toast(t){$("#toast").textContent=t;$("#toast").classList.add("show");clearTimeout(timer);timer=setTimeout(()=>$("#toast").classList.remove("show"),3400)}
 function option(v,label=v,sel){return '<option value="'+esc(v)+'" '+(v===sel?"selected":"")+'>'+esc(label)+'</option>'}
 const stateOpts=s=>Object.entries(STATES).sort((a,b)=>a[1].localeCompare(b[1])).map(([v,n])=>option(v,n,s)).join("");
@@ -68,24 +80,56 @@ const stateSource=state=>state==="OH"?SOURCES.OH:SOURCES.directory;
 const stdLabel=x=>x.state+" · "+x.code;
 const goalLabel=x=>x.title+(x.kind==="Template"?" · template":"");
 const standardCount=s=>allStandards().filter(x=>x.state===s).length;
-function selectRoute(r,id){route=r;if(id)activeId=id;document.querySelectorAll("[data-nav]").forEach(e=>e.classList.toggle("active",e.dataset.nav===(r==="editor"?"library":r)));$("#breadcrumb").innerHTML="Workspace <span> / </span> "+({studio:"Content studio",library:"My resources",standards:"State standards",goals:"IEP goal bank",settings:"Settings",editor:"Resource editor"}[r]||"");$(".sidebar").classList.remove("open");render();window.scrollTo(0,0)}
-function render(){if(route==="studio")renderStudio();if(route==="library")renderLibrary();if(route==="standards")renderStandards();if(route==="goals")renderGoals();if(route==="settings")renderSettings();if(route==="editor")renderEditor()}
+function selectRoute(r,id){route=r;if(id)activeId=id;document.querySelectorAll("[data-nav]").forEach(e=>{const active=e.dataset.nav===(r==="editor"?"library":r);e.classList.toggle("active",active);if(e.setAttribute){if(active)e.setAttribute("aria-current","page");else e.removeAttribute("aria-current")}});$("#breadcrumb").innerHTML="Workspace <span> / </span> "+({studio:"Content studio",library:"My resources",standards:"State standards",goals:"IEP goal bank",ieps:"My IEPs",settings:"Settings",editor:"Resource editor"}[r]||"");$(".sidebar").classList.remove("open");$("#menuBtn")?.setAttribute?.("aria-expanded","false");render();window.scrollTo(0,0)}
+function render(){if(route==="studio")renderStudio();if(route==="library")renderLibrary();if(route==="standards")renderStandards();if(route==="goals")renderGoals();if(route==="ieps")renderIEPs();if(route==="settings")renderSettings();if(route==="editor")renderEditor()}
 function linkedItems(records,kind,ids){return ids.length?ids.map(id=>{let x=records.find(y=>y.id===id);return x?'<div class="linkitem"><div><strong>'+esc(kind==="standard"?stdLabel(x):goalLabel(x))+'</strong><small>'+esc(x.description)+'</small></div><button class="remove" aria-label="Remove link" data-action="remove-cfg-link" data-kind="'+kind+'" data-id="'+esc(id)+'">×</button></div>':""}).join(""):'<div class="empty">No '+(kind==="standard"?"standards":"IEP goals")+' selected. Add them to suggest activity-level connections.</div>'}
-function renderStudio(){const c=db.config;let ss=allStandards().filter(s=>s.state===c.state),gs=goalsFor(c.state);
-view.innerHTML=header("Create your next lesson","Build accessible teaching materials with individual learning goals and academic standards.",'<div class="heroArt" aria-hidden="true"><svg viewBox="0 0 150 90"><rect x="19" y="20" width="73" height="57" rx="7" fill="#fff" stroke="#b6a4f2" stroke-width="2" transform="rotate(-10 19 20)"/><rect x="52" y="13" width="76" height="59" rx="7" fill="#7860db" transform="rotate(8 52 13)"/><path d="M68 31h42m-42 10h30m-30 10h37" stroke="#fff" stroke-width="3" stroke-linecap="round" transform="rotate(8 52 13)"/><circle cx="115" cy="66" r="17" fill="#ffa755"/><path d="m107 66 5 5 9-10" stroke="white" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>')+
-'<div class="studio-grid"><div class="stack"><section class="panel">'+panelHead("Lesson details","Set the teaching context and learning focus.",1)+
+// Readiness is a planning cue, not an alignment or compliance score.
+function studioSetupItems(){
+ const c=db.config;
+ const individual=db.goals.filter(g=>c.goalIds.includes(g.id)&&g.kind==="Individualized"&&(!g.iepId||g.iepId===c.iepId)&&(g.state==="ALL"||g.state===c.state)).length;
+ return [
+ {label:"Lesson topic",status:clean(c.topic)?"Topic entered":"Choose a topic",done:!!clean(c.topic),action:"focus-topic"},
+ {label:"Resource types",status:c.types.length?c.types.length+" selected":"Choose resources",done:c.types.length>0,action:"focus-types"},
+ {label:"State standards",status:c.standardIds.length?c.standardIds.length+" selected":"Add standards",done:c.standardIds.length>0,action:"pick-config-standards"},
+ {label:"Individualized goals",status:individual?individual+" selected":c.goalIds.length?"Customize goal templates":"Add approved goals",done:individual>0,action:"pick-config-goals"}
+ ];
+}
+function studioReadinessMarkup(){
+ const items=studioSetupItems(),count=items.filter(x=>x.done).length;
+ return '<div class="setup-heading"><h2>Lesson setup</h2><span class="setup-count">'+count+' of '+items.length+' ready</span></div><div class="setup-track"><div style="width:'+count/items.length*100+'%"></div></div><div class="setup-steps">'+items.map(x=>'<button type="button" class="setup-step '+(x.done?"complete":"")+'" data-action="'+x.action+'"><span class="setup-marker" aria-hidden="true">'+(x.done?"✓":"○")+'</span><span><strong>'+esc(x.label)+'</strong><small>'+esc(x.status)+'</small></span><span class="setup-arrow" aria-hidden="true">›</span></button>').join("")+'</div>';
+}
+function updateStudioReadiness(){
+ const el=$("#studioReadiness");if(!el)return;const markup=studioReadinessMarkup();
+ if(el.dataset.readiness!==markup){el.innerHTML=markup;el.dataset.readiness=markup;}
+}
+function applyTheme(theme){
+ const dark=theme==="dark";
+ if(document.documentElement)document.documentElement.dataset.theme=dark?"dark":"light";
+ const t=$("#themeToggle");if(t&&typeof t.setAttribute==="function"){
+ t.setAttribute("aria-pressed",String(dark));t.setAttribute("aria-label",dark?"Switch to light mode":"Switch to dark mode");
+ t.title=dark?"Switch to light mode":"Switch to dark mode";t.innerHTML='<span aria-hidden="true">'+(dark?"☀":"☾")+'</span><span class="theme-label">'+(dark?"Light mode":"Dark mode")+'</span>';
+ }
+}
+function initTheme(){
+ let theme="light";try{theme=localStorage.getItem("justins-book-theme")==="dark"?"dark":"light"}catch{}
+ applyTheme(theme);
+ const t=$("#themeToggle");if(t)t.onclick=()=>{theme=theme==="dark"?"light":"dark";applyTheme(theme);try{localStorage.setItem("justins-book-theme",theme)}catch{}};
+}
+function renderStudio(){const c=db.config;let ss=allStandards().filter(s=>s.state===c.state),gs=studioGoals(c.state);
+view.innerHTML=header("Create your next lesson","Build accessible teaching materials with individual learning goals and academic standards.",'<div class="heroArt" aria-hidden="true"><img src="icon-192.png" alt="" width="136" height="136"></div>')+
+'<section class="setup-progress" id="studioReadiness" aria-label="Lesson setup progress">'+studioReadinessMarkup()+'</section><div class="studio-grid"><div class="stack"><section class="panel">'+panelHead("Lesson details","Set the teaching context and learning focus.",1)+
 '<div class="formgrid three">'+selectField("State","state",stateOpts(c.state))+selectField("Grade level","grade",gradeOpts(c.grade))+selectField("Subject","subject",subjectsOpts(c.subject))+'</div>'+
 field("Lesson topic","topic",c.topic,"text",'placeholder="e.g. Counting money, reading comprehension, fractions" maxlength="180"')+
 '<div class="toolbar"><span class="tiny">Try a topic:</span>'+["Counting money","Fractions","Reading comprehension","Opinion writing","Handwashing"].map(t=>button(esc(t),"sample-topic","small",'data-topic="'+esc(t)+'"')).join("")+'</div>'+
 textField("Learning objective (optional)","objective",c.objective,"What should learners be able to demonstrate?")+
 '<div class="formgrid three">'+selectField("Instructional level","level",["Foundational","Core","Advanced"].map(x=>option(x,x,c.level)).join(""))+field("Lesson duration (min)","duration",c.duration,"number",'min="10" max="180"')+field("Practice questions","questions",c.questions,"number",'min="1" max="10"')+'</div></section>'+
-'<section class="panel">'+panelHead("What do you want to create?","Choose one or build an entire teaching bundle.",2)+'<div class="typegrid">'+TYPES.map(t=>'<label class="choice"><input data-type="'+t.id+'" type="checkbox" '+(c.types.includes(t.id)?"checked":"")+'><span class="tileicon">'+t.icon+'</span><span><strong>'+t.name+'</strong><small>'+t.detail+'</small></span></label>').join("")+'</div></section>'+
+'<section class="panel" id="resourceTypes">'+panelHead("What do you want to create?","Choose one or build an entire teaching bundle.",2)+'<div class="typegrid">'+TYPES.map(t=>'<label class="choice"><input data-type="'+t.id+'" type="checkbox" '+(c.types.includes(t.id)?"checked":"")+'><span class="tileicon">'+t.icon+'</span><span><strong>'+t.name+'</strong><small>'+t.detail+'</small></span></label>').join("")+'</div></section>'+
 '<section class="panel">'+panelHead("Accessibility & differentiation","Apply the supports that fit the learner.",3)+'<div class="formgrid">'+SUPPORTS.map(s=>'<label class="check" style="margin:5px 0"><input type="checkbox" data-support="'+esc(s)+'" '+(c.supports.includes(s)?"checked":"")+'>'+esc(s)+'</label>').join("")+'</div><div class="hr"></div>'+textField("Teacher notes / extra instructions","notes",c.notes,"Use anonymous goal text only. Do not enter student names or identifiers.")+'</section></div>'+
 '<aside class="stack sticky"><section class="panel align-card">'+panelHead("Alignment targets","Select standards and individualized goals for the activity generator.")+
 '<div class="sectionline"><h3>State education standards</h3><span class="badge">'+esc(STATES[c.state])+'</span></div>'+
 '<div class="linkeditems">'+linkedItems(ss,"standard",c.standardIds)+'</div>'+button("+ Add standards","pick-config-standards","secondary block")+button("Browse / load state frameworks","browse-state-frameworks","small block")+
-'<p class="helptext">'+ss.length+' loaded standards; '+coverageFor(c.state).published.length+' published frameworks available from ASN. '+(c.state==="OH"?"Includes the Ohio starter selection.":"Load frameworks from the state directory before linking standards.")+' <a target="_blank" rel="noopener" href="'+esc(stateSource(c.state))+'">Official source</a>.</p>'+
-'<div class="hr"></div><div class="sectionline"><h3>IEP goals</h3><span class="badge gray">'+c.goalIds.length+' selected</span></div><div class="linkeditems">'+linkedItems(gs,"goal",c.goalIds)+'</div>'+button("+ Add IEP goals","pick-config-goals","secondary block")+
+'<p class="helptext">'+ss.length+' loaded standards; '+coverageFor(c.state).published.length+' published frameworks listed by ASN. '+(loadingStatePack.has(c.state)?"Bundled standards are loading…":"Select a state to load its bundled standards. Additional frameworks can be imported.")+' <a target="_blank" rel="noopener" href="'+esc(stateSource(c.state))+'">Official source</a>.</p>'+
+'<div class="hr"></div>'+selectField("IEP profile","iepId",option("","No profile selected",c.iepId)+(db.ieps||[]).map(p=>option(p.id,p.label+" · "+STATES[p.state],c.iepId)).join(""))+button("Manage my IEPs","go-ieps","small block")+(planById(c.iepId)?.accommodations?'<div class="note"><strong>Additional accommodations</strong><p class="iep-text">'+esc(planById(c.iepId).accommodations)+'</p></div>':"")+'<div class="sectionline"><h3>IEP goals</h3><span class="badge gray">'+c.goalIds.length+' selected</span></div><div class="linkeditems">'+linkedItems(gs,"goal",c.goalIds)+'</div>'+button("+ Add IEP goals","pick-config-goals","secondary block")+
 '<p class="helptext">Goal templates are editable. Use the learner’s actual approved goal, not a generic goal, for individualized documentation.</p></section>'+
 '<section class="panel generate"><h2>Ready to create?</h2><p class="muted">Every activity gets editable standards and IEP links, an explanation and a review status.</p><div class="note">Built-in topic generator works offline. Unrecognized topics produce a clearly labeled editable draft.</div>'+button("✦ Generate resources","generate","primary block")+button("Generate with AI (optional)","generate-ai","secondary block")+'<p class="tiny no-margin" style="margin-top:12px">Resource drafts are not proof of IEP compliance. Confirm each link before using educator documentation.</p></section></aside></div>';
 }
@@ -95,20 +139,20 @@ function renderLibrary(){
 }
 let standardPage=0,frameworkPage=0;
 function renderStandards(){
- view.innerHTML=header("State standards","Browse standards frameworks in all 50 states and D.C., load full documents, then search individual standards.",button("+ Add standard","new-standard","primary"))+
+ view.innerHTML=header("State standards","Select a state to load bundled standards, then search and link individual statements. Additional frameworks can be imported.",button("+ Add standard","new-standard","primary"))+
  '<div class="panel"><div class="toolbar"><select id="catalogState" aria-label="State">'+stateOpts(db.config.state)+'</select>'+button("State coverage","coverage","small")+button("Load frameworks","browse-state-frameworks","primary small")+'</div><div id="coverageSummary"></div><div class="toolbar"><select id="catalogGrade"><option value="">All grades</option>'+gradeOpts("")+'<option value="Unspecified">Unspecified grade</option></select><select id="catalogSubject"><option value="">All subjects</option>'+subjectsOpts("")+'</select><input class="search" id="catalogSearch" placeholder="Search loaded standards by code, skill or framework"></div><div class="buttonrow">'+button("Import CSV / JSON / CASE / ASN","import-standards","secondary")+button("Export state catalog","export-state-catalog","small")+button("Import template","std-template","small")+'</div><div id="catalogResults"></div></div>';
- ["catalogState","catalogGrade","catalogSubject","catalogSearch"].forEach(id=>$("#"+id).addEventListener(id==="catalogSearch"?"input":"change",()=>{standardPage=0;listStandards();if(id==="catalogState")void autoLoadStatePack($("#catalogState").value)}));standardPage=0;listStandards();
+ ["catalogState","catalogGrade","catalogSubject","catalogSearch"].forEach(id=>$("#"+id).addEventListener(id==="catalogSearch"?"input":"change",()=>{standardPage=0;listStandards();if(id==="catalogState")void autoLoadStatePack($("#catalogState").value)}));standardPage=0;listStandards();void autoLoadStatePack($("#catalogState").value);
 }
 function listStandards(){
  const state=$("#catalogState").value,g=$("#catalogGrade").value,sub=$("#catalogSubject").value,q=$("#catalogSearch").value.toLowerCase(),list=allStandards().filter(x=>x.state===state&&hasGrade(x,g)&&(!sub||x.subject===sub)&&(!q||[x.code,x.description,x.keywords,x.kind,x.framework,x.status].join(" ").toLowerCase().includes(q))),cov=coverageFor(state);
  $("#coverageSummary").innerHTML='<div class="note"><strong>'+esc(STATES[state])+'</strong> · '+standardCount(state).toLocaleString()+' loaded standards · '+cov.publishedLoaded+' / '+cov.published.length+' ASN-published frameworks imported. Repository status does not guarantee current state adoption. <a href="'+esc(asnJurisdiction(state))+'" target="_blank" rel="noopener">Browse source frameworks</a> · <a href="'+esc(stateSource(state))+'" target="_blank" rel="noopener">State agency source</a></div>';
  const pageSize=60,pages=Math.max(1,Math.ceil(list.length/pageSize));standardPage=Math.min(standardPage,pages-1);
  $("#catalogResults").innerHTML='<div class="sectionline" style="margin-top:15px"><p class="tiny no-margin">'+list.length.toLocaleString()+' matching standards · page '+(standardPage+1)+' / '+pages+'</p><div class="buttonrow">'+button("←","standard-prev","small",(standardPage===0?"disabled":""))+button("→","standard-next","small",(standardPage>=pages-1?"disabled":""))+'</div></div>'+
- (list.length?list.slice(standardPage*pageSize,(standardPage+1)*pageSize).map(x=>'<div class="listrow standards-row"><div><h3>'+esc(x.code)+' <span class="badge gray">'+esc(x.kind)+'</span> <span class="badge">'+esc(standardGrade(x))+'</span></h3><p>'+esc(x.description)+'</p><small>'+esc(x.subject)+' · '+esc(x.version)+' · '+esc(x.framework||x.origin||"Imported")+' · '+esc(x.status||"Verify source")+(x.label?" · "+esc(x.label):"")+' · '+(safeUrl(x.source)?'<a href="'+esc(safeUrl(x.source))+'" target="_blank" rel="noopener">Source</a>':"No source")+(safeUrl(x.recordUrl)?' · <a href="'+esc(safeUrl(x.recordUrl))+'" target="_blank" rel="noopener">Original item</a>':"")+'</small></div>'+button("Use in studio","use-standard","small",'data-id="'+esc(x.id)+'"')+(db.standards.some(y=>y.id===x.id)?button("Remove","delete-standard","small danger",'data-id="'+esc(x.id)+'"'):"")+'</div>').join(""):'<div class="empty">No matching loaded standards. Choose Load frameworks to retrieve the relevant documents, or import source files.</div>');
+ (list.length?list.slice(standardPage*pageSize,(standardPage+1)*pageSize).map(x=>'<div class="listrow standards-row"><div><h3>'+esc(x.code)+' <span class="badge gray">'+esc(x.kind)+'</span> <span class="badge">'+esc(standardGrade(x))+'</span></h3><p>'+esc(x.description)+'</p><small>'+esc(x.subject)+' · '+esc(x.version)+' · '+esc(x.framework||x.origin||"Imported")+' · '+esc(x.status||"Verify source")+(x.label?" · "+esc(x.label):"")+' · '+(safeUrl(x.source)?'<a href="'+esc(safeUrl(x.source))+'" target="_blank" rel="noopener">Source</a>':"No source")+(safeUrl(x.recordUrl)?' · <a href="'+esc(safeUrl(x.recordUrl))+'" target="_blank" rel="noopener">Original item</a>':"")+'</small></div>'+button("Use in studio","use-standard","small",'data-id="'+esc(x.id)+'"')+(x.frameworkId||!BUILTIN_STANDARDS.some(y=>y.id===x.id)?button("Remove","delete-standard","small danger",'data-id="'+esc(x.id)+'"'):"")+'</div>').join(""):'<div class="empty">No matching loaded standards. Choose Load frameworks to retrieve the relevant documents, or import source files.</div>');
 }
 function coverageDialog(){
  const all=Object.keys(STATES),c=all.map(state=>({state,...coverageFor(state)}));
- openModal("Nationwide standards coverage",'<p class="muted">The directory is a snapshot of the ASN public framework listings for all 51 jurisdictions. Loaded counts indicate standards stored on this device, not verified legal coverage.</p><div class="table-scroll"><table><thead><tr><th>State</th><th>Published frameworks</th><th>Loaded framework IDs</th><th>Loaded standards</th></tr></thead><tbody>'+c.map(x=>'<tr><td>'+esc(STATES[x.state])+'</td><td>'+x.published.length+'</td><td>'+x.publishedLoaded+'</td><td>'+standardCount(x.state).toLocaleString()+'</td></tr>').join("")+'</tbody></table></div>');
+ openModal("Nationwide standards coverage",'<p class="muted">The directory is a snapshot of the ASN public framework listings for all 51 jurisdictions. Bundled counts describe included source files. Loaded counts describe standards stored on this device. Neither count indicates verified current legal coverage.</p><div class="table-scroll"><table><thead><tr><th>State</th><th>Published frameworks</th><th>Bundled statements</th><th>Bundled frameworks</th><th>Loaded framework IDs</th><th>Loaded standards</th></tr></thead><tbody>'+c.map(x=>'<tr><td>'+esc(STATES[x.state])+'</td><td>'+x.published.length+'</td><td>'+(x.bundled?.records?.toLocaleString()||'—')+'</td><td>'+(x.bundled?.publishedLoaded??'—')+'</td><td>'+x.publishedLoaded+'</td><td>'+standardCount(x.state).toLocaleString()+'</td></tr>').join("")+'</tbody></table></div>');
 }
 function browseFrameworks(state){
  const cov=coverageFor(state),selected=new Set();let busy=false,stop=false,shown=[],page=0;
@@ -139,9 +183,9 @@ function renderGoals(){
  view.innerHTML=header("IEP goal bank","Start from a measurable goal template or enter an approved individualized goal.",button("+ New goal","new-goal","primary"))+'<div class="panel"><div class="toolbar"><select id="goalState" aria-label="State">'+stateOpts(db.config.state)+'</select><input class="search" id="goalSearch" placeholder="Search goals and skills" aria-label="Search goals"><select id="goalCategory" aria-label="Category"><option value="">All categories</option>'+[...new Set(allGoals().map(g=>g.category))].map(x=>option(x)).join("")+'</select><select id="goalAge" aria-label="Instructional age"><option value="">All age bands</option>'+[...new Set(allGoals().map(g=>g.age||"All school ages"))].map(x=>option(x)).join("")+'</select><select id="goalKind" aria-label="Goal type"><option value="">All goal types</option><option>Template</option><option>Individualized</option></select></div><div class="note">Templates are not official IEP goals. Personalize conditions, observable behavior, criteria and measurement; obtain the required IEP team review. <a href="'+SOURCES.idea+'" target="_blank" rel="noopener">IDEA IEP requirements</a> · <a href="https://www.ed.gov/about/contact-us/state-contacts" target="_blank" rel="noopener">State special education agencies</a></div><div id="goalResults"></div></div>';
  ["goalState","goalSearch","goalCategory","goalAge","goalKind"].forEach(id=>$("#"+id).addEventListener(id==="goalSearch"?"input":"change",listGoals));listGoals();
 }
-function listGoals(){const q=$("#goalSearch").value.toLowerCase(),cat=$("#goalCategory").value,kind=$("#goalKind").value,age=$("#goalAge").value,arr=goalsFor($("#goalState").value).filter(g=>(!q||[g.title,g.description,g.category].join(" ").toLowerCase().includes(q))&&(!cat||g.category===cat)&&(!kind||g.kind===kind)&&(!age||(g.age||"All school ages")===age));
+function listGoals(){const q=$("#goalSearch").value.toLowerCase(),cat=$("#goalCategory").value,kind=$("#goalKind").value,age=$("#goalAge").value,arr=goalsFor($("#goalState").value).filter(g=>!g.iepId).filter(g=>(!q||[g.title,g.description,g.category].join(" ").toLowerCase().includes(q))&&(!cat||g.category===cat)&&(!kind||g.kind===kind)&&(!age||(g.age||"All school ages")===age));
  $("#goalResults").innerHTML="<p class='tiny'>"+arr.length+" goals</p>"+arr.map(g=>'<div class="listrow"><div><h3>'+esc(g.title)+' <span class="badge '+(g.kind==="Template"?"gray":"green")+'">'+esc(g.kind)+'</span></h3><p>'+esc(g.description)+'</p><small>'+esc(g.category)+" · "+esc(g.age||"All school ages")+" · "+esc(g.state&&g.state!=="ALL"?STATES[g.state]:"Nationwide")+'</small></div>'+button("Use / customize","customize-goal","small",'data-id="'+esc(g.id)+'"')+button("Add to studio","use-goal","small",'data-id="'+esc(g.id)+'"')+(db.goals.some(x=>x.id===g.id)?button("Remove","delete-goal","small danger",'data-id="'+esc(g.id)+'"'):"")+'</div>').join("")}
-function renderSettings(){view.innerHTML=header("Settings","Manage your workspace and data.")+'<div class="stack"><section class="panel"><h2>Workspace preferences</h2>'+selectField("Default state","state",stateOpts(db.config.state))+'<p class="muted">Changing the default state clears selected standards from a different state. Saved resources retain their original alignment snapshots.</p></section><section class="panel"><h2>Backup and restore</h2><p>Resources, goal templates you customize and imported standards are saved locally in your browser. Export a backup regularly.</p><div class="buttonrow">'+button("Export workspace backup","backup","primary")+button("Restore workspace backup","restore","secondary")+'</div><div class="note warning">This version is a local planning tool, not a student record system. Do not enter identifying student information. Anyone with access to this browser profile or an exported teacher file may see its contents.</div></section><section class="panel"><h2>About Justin&#39;s Book</h2><p>Version 0.2.0 · Created for the Kindness.exe Project by JustJason Designs.</p><p>Offline starter topic generator, editable resources and activity-level educator alignment. Nationwide ASN framework directory, source downloads, CASE imports and expanded nationwide goal bank.</p><a href="https://github.com/JustJason-Dev" target="_blank" rel="noopener">JustJason on GitHub</a></section></div>'}
+function renderSettings(){view.innerHTML=header("Settings","Manage your workspace and data.")+'<div class="stack"><section class="panel"><h2>Workspace preferences</h2>'+selectField("Default state","state",stateOpts(db.config.state))+'<p class="muted">Changing the default state clears selected standards from a different state. Saved resources retain their original alignment snapshots.</p></section><section class="panel"><h2>Backup and restore</h2><p>Resources, IEP profiles and goals, and imported standards are saved locally in your browser. Export a backup regularly.</p><div class="buttonrow">'+button("Export workspace backup","backup","primary")+button("Restore workspace backup","restore","secondary")+'</div><div class="note warning">This version is a local planning tool, not a student record system. Do not enter identifying student information. Anyone with access to this browser profile or an exported teacher file may see its contents.</div></section><section class="panel"><h2>About Justin&#39;s Book</h2><p>Version 0.3.1 · Created for the Kindness.exe Project by JustJason Designs.</p><p>Offline starter topic generator, editable resources and activity-level educator alignment. Bundled state standards packs, source downloads, CASE imports, nationwide goal bank and anonymous IEP profiles.</p><a href="https://github.com/JustJason-Dev" target="_blank" rel="noopener">JustJason on GitHub</a></section></div>'}
 function activityCard(a,p){
  const status=activityStatus(a,p),type=TYPES.find(x=>x.id===a.type);
  const label=status.complete?"Teacher reviewed":(status.s.length&&status.g.length?"Needs review":"Missing links");
@@ -166,7 +210,7 @@ function picker(kind,recordArr,selected,onSave,subtitle){
  $("#pickerSearch").oninput=e=>{search=e.target.value.toLowerCase();draw()};$("#pickerFilter").onchange=e=>{if(kind==="standards")grade=e.target.value;else category=e.target.value;draw()};$("#pickerList").onchange=e=>{if(e.target.dataset.pick){if(e.target.checked)selectedIds.add(e.target.dataset.pick);else selectedIds.delete(e.target.dataset.pick);$("#pickNum").textContent=selectedIds.size+" selected"}};$("#pickerSave").onclick=()=>{onSave([...selectedIds]);closeModal();save();render()};draw();
 }
 function uniqueById(arr){return [...new Map(arr.map(x=>[x.id,x])).values()]}
-function editAlignment(a){const p=project(),std=uniqueById([...p.standards,...allStandards().filter(x=>x.state===p.state)]),goals=uniqueById([...p.goals,...goalsFor(p.state)]),selectedStd=new Set(a.standardIds),selectedGoals=new Set(a.goalIds);
+function editAlignment(a){const p=project(),std=uniqueById([...p.standards,...allStandards().filter(x=>x.state===p.state)]),goals=uniqueById([...p.goals,...profileGoals(p.state,p.iepId)]),selectedStd=new Set(a.standardIds),selectedGoals=new Set(a.goalIds);
  openModal("Activity alignment",'<p class="muted">'+esc(a.title)+'</p><div class="note">Select the specific standards and IEP targets this activity actually addresses. Add an observable rationale; verify that the task and its scoring measure the intended skill.</div><h3>State standards · '+esc(STATES[p.state]||p.state)+'</h3><input class="search" id="asSearch" placeholder="Search standards" aria-label="Search standards"><div class="picker-list" id="asList" style="max-height:230px"></div><h3 style="margin-top:15px">IEP goals</h3><input class="search" id="agSearch" placeholder="Search IEP goals" aria-label="Search goals"><div class="picker-list" id="agList" style="max-height:230px"></div><div class="field"><label for="rationale">Why does this specific activity address these targets?</label><textarea id="rationale" placeholder="Describe the skill, expected response, and how it relates to the goal and standard.">'+esc(a.rationale)+'</textarea></div><label class="checkrow"><input id="reviewed" type="checkbox" '+(a.reviewed?"checked":"")+'><span>I reviewed the source standards, confirmed the individualized goal(s), and verified the alignment of this activity.</span></label><div class="modal-actions">'+button("Cancel","close-modal")+'<button class="btn primary" id="alignSave">Save activity links</button></div>');
  function draw(list,ids,search,target,kind){const arr=list.filter(x=>[x.code,x.title,x.description,x.keywords,x.subject,x.category].join(" ").toLowerCase().includes(search.toLowerCase()));$(target).innerHTML=(arr.length>200?'<div class="note">Showing first 200 of '+arr.length+' results. Search by standard code or goal.</div>':"")+arr.slice(0,200).map(x=>'<label class="picker-item"><input type="checkbox" data-item="'+esc(x.id)+'" '+(ids.has(x.id)?"checked":"")+'><div><strong>'+esc(kind==="s"?stdLabel(x):goalLabel(x))+'</strong><p>'+esc(x.description)+'</p><small>'+esc(kind==="s"?standardGrade(x)+" · "+x.version+" · "+x.kind:x.category)+'</small>'+(kind==="s"&&safeUrl(x.source)?'<a href="'+esc(safeUrl(x.source))+'" target="_blank" rel="noopener">Source</a>':"")+'</div></label>').join("")||'<div class="empty">No local records. Add them through the catalog.</div>'}
  const redrawS=()=>draw(std,selectedStd,$("#asSearch").value,"#asList","s"),redrawG=()=>draw(goals,selectedGoals,$("#agSearch").value,"#agList","g");
@@ -205,37 +249,46 @@ async function generateAI(){
  if(!clean(c.topic)||!c.types.length){toast("Enter a lesson topic and select resource types.");return}
  if(c.duration<10||c.duration>180||c.questions<1||c.questions>10){toast("Check duration and question count.");return}
  if(!confirm("This optional AI generation sends your topic, lesson instructions, selected standards and goal text to the configured OpenAI API account. Do not send student names, identifiers, or confidential records. Continue with anonymous content?"))return;
- const standards=allStandards().filter(x=>c.standardIds.includes(x.id)&&x.state===c.state),goals=goalsFor(c.state).filter(x=>c.goalIds.includes(x.id));
+ const standards=allStandards().filter(x=>c.standardIds.includes(x.id)&&x.state===c.state),goals=studioGoals(c.state).filter(x=>c.goalIds.includes(x.id)).map(({baseline,...g})=>g);
  const btn=document.querySelector('[data-action="generate-ai"]'); if(btn){btn.disabled=true;btn.textContent="Generating AI draft…"}
  try{
- const response=await fetch("./api/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({config:c,standards,goals}),signal:AbortSignal.timeout(180000)});
+ const response=await fetch("./api/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({config:{...c,iepId:undefined},standards,goals:goals.map(({iepId,baseline,...g})=>g)}),signal:AbortSignal.timeout(180000)});
  if(!response.ok){let err;try{err=(await response.json()).error}catch{}throw Error(err||"AI service not configured. Use the optional local server described in README.")}
  const data=await response.json();
  if(!Array.isArray(data.activities)||!data.activities.length||data.activities.length>80)throw Error("Invalid AI resource"); 
- const out=makeProject(c,standards,goals);
+ const out=makeProject(c,standards,goals);out.iepId=c.iepId||"";
  out.activities=data.activities.filter(x=>c.types.includes(x.type)&&typeof x.content==="string"&&typeof x.title==="string").map(x=>makeActivity(x.type,textClip(x.title,180),textClip(x.content,10000),{skill:textClip(x.skill,500),answer:textClip(x.answer,4000),minutes:Math.min(180,Math.max(0,Number(x.minutes)||0)),standardIds:Array.isArray(x.standardIds)?x.standardIds.filter(id=>standards.some(s=>s.id===id)):[],goalIds:Array.isArray(x.goalIds)?x.goalIds.filter(id=>goals.some(g=>g.id===id)):[],rationale:textClip(x.rationale,4000),reviewed:false}));
  if(!out.activities.length||c.types.some(t=>!out.activities.some(a=>a.type===t)))throw Error("AI did not return all requested resource types.");
  for(let key of ["objective","materials","measurement","differentiation"])if(typeof data[key]==="string"&&data[key].trim())out[key]=textClip(data[key],6000);
- out.template=false;out.aiDraft=true;db.projects.unshift(out);save();activeTab="all";selectRoute("editor",out.id);toast("AI draft created. Review content, answers and every activity link.");
+ if(planById(c.iepId)?.accommodations)out.differentiation+="\nAdditional IEP accommodations: "+planById(c.iepId).accommodations;out.template=false;out.aiDraft=true;db.projects.unshift(out);save();activeTab="all";selectRoute("editor",out.id);toast("AI draft created. Review content, answers and every activity link.");
  }catch(e){toast("AI generation unavailable: "+e.message)}finally{if(btn){btn.disabled=false;btn.textContent="Generate with AI (optional)"}}
 }
 function updateProgress(){let p=project();if(!p)return;let n=p.activities.filter(a=>activityStatus(a,p).complete).length;let rc=$("#reviewCount"),rm=$("#reviewMeter");if(rc)rc.textContent=n+" of "+p.activities.length+" reviewed";if(rm)rm.style.width=Math.round(n/Math.max(1,p.activities.length)*100)+"%"}
 function invalidate(a){if(a.reviewed){a.reviewed=false;let e=document.getElementById("status-"+a.id);if(e){e.className="badge orange";e.textContent="Needs review"}updateProgress()}}
 document.addEventListener("input",e=>{let t=e.target,d=t.dataset;if(d.cfg&&t.tagName!=="SELECT"){db.config[d.cfg]=t.type==="number"?Number(t.value):t.value;save()}if(d.activityField&&route==="editor"){let a=project()?.activities.find(x=>x.id===d.id);if(a){a[d.activityField]=t.type==="number"?Math.max(0,Math.min(180,Number(t.value)||0)):t.value;invalidate(a);save()}}if(d.projectField&&route==="editor"){project()[d.projectField]=t.value;save()}});
-document.addEventListener("change",e=>{let t=e.target,d=t.dataset,c=db.config;if(d.cfg&&t.tagName==="SELECT"){c[d.cfg]=t.value;if(d.cfg==="state"){c.standardIds=c.standardIds.filter(id=>allStandards().find(x=>x.id===id)?.state===t.value);c.goalIds=c.goalIds.filter(id=>goalsFor(t.value).some(g=>g.id===id));save();render();void autoLoadStatePack(t.value)}else save()}if(d.type){c.types=t.checked?[...new Set([...c.types,d.type])]:c.types.filter(x=>x!==d.type);save()}if(d.support){c.supports=t.checked?[...new Set([...c.supports,d.support])]:c.supports.filter(x=>x!==d.support);save()}});
-function validBackup(v){if(!v||v.version!==1||!Array.isArray(v.projects)||!Array.isArray(v.standards)||!Array.isArray(v.goals)||!v.config||!STATES[v.config.state])return false;return v.projects.every(p=>p&&typeof p.id==="string"&&typeof p.title==="string"&&Array.isArray(p.activities)&&Array.isArray(p.standards)&&Array.isArray(p.goals)&&Array.isArray(p.types)&&p.activities.every(a=>a&&typeof a.id==="string"&&Array.isArray(a.standardIds)&&Array.isArray(a.goalIds)))&&v.standards.every(x=>x&&x.id&&x.state&&x.description)&&v.goals.every(x=>x&&x.id&&x.title&&x.description)}
+document.addEventListener("change",e=>{let t=e.target,d=t.dataset,c=db.config;if(d.cfg&&t.tagName==="SELECT"){if(d.cfg==="iepId"){selectIEP(t.value);render();return}c[d.cfg]=t.value;if(d.cfg==="state"){if(planById(c.iepId)?.state!==t.value)selectIEP("");c.standardIds=c.standardIds.filter(id=>allStandards().find(x=>x.id===id)?.state===t.value);c.goalIds=c.goalIds.filter(id=>goalsFor(t.value).some(g=>g.id===id));save();render();void autoLoadStatePack(t.value)}else save()}if(d.type){c.types=t.checked?[...new Set([...c.types,d.type])]:c.types.filter(x=>x!==d.type);save()}if(d.support){c.supports=t.checked?[...new Set([...c.supports,d.support])]:c.supports.filter(x=>x!==d.support);save()}});
+function validBackup(v){if(!v||(v.ieps!==undefined&&(!Array.isArray(v.ieps)||!v.ieps.every(p=>p&&typeof p.id==="string"&&typeof p.label==="string"&&STATES[p.state]&&GRADES.includes(p.grade)&&Array.isArray(p.supports)&&p.supports.every(s=>typeof s==="string"))))||v.version!==1||!Array.isArray(v.projects)||!Array.isArray(v.standards)||!Array.isArray(v.goals)||!v.config||!STATES[v.config.state])return false;return v.projects.every(p=>p&&typeof p.id==="string"&&typeof p.title==="string"&&Array.isArray(p.activities)&&Array.isArray(p.standards)&&Array.isArray(p.goals)&&Array.isArray(p.types)&&p.activities.every(a=>a&&typeof a.id==="string"&&Array.isArray(a.standardIds)&&Array.isArray(a.goalIds)))&&v.standards.every(x=>x&&x.id&&x.state&&x.description)&&v.goals.every(x=>x&&x.id&&x.title&&x.description)}
 document.addEventListener("click",async e=>{
  const b=e.target.closest("button[data-action],button[data-nav]");if(!b)return;
  if(b.dataset.nav){selectRoute(b.dataset.nav);return}
  e.preventDefault();const {action,id,kind,direction,tab,type,format,teacher,topic}=b.dataset,c=db.config,p=project(),a=p?.activities.find(x=>x.id===id);
  try{switch(action){
  case "close-modal":closeModal();break;
+ case "focus-topic":$("#topic")?.focus();break;
+ case "focus-types":{const section=$("#resourceTypes");section?.scrollIntoView({behavior:window.matchMedia?.("(prefers-reduced-motion: reduce)").matches?"auto":"smooth",block:"center"});section?.querySelector("input")?.focus({preventScroll:true});break;}
+ case "go-ieps":selectRoute("ieps");break;
+ case "new-iep":editIEP();break;case "edit-iep":editIEP(id);break;
+ case "use-iep":selectIEP(id);selectRoute("studio");toast("IEP goals and accommodations loaded into the studio.");break;
+ case "new-iep-goal":editPlanGoal(id);break;
+ case "edit-iep-goal":{const g=db.goals.find(x=>x.id===id);if(g)editPlanGoal(g.iepId,id);break}
+ case "delete-iep-goal":if(confirm("Remove this IEP goal? Existing saved resource snapshots will remain.")){db.goals=db.goals.filter(g=>g.id!==id);c.goalIds=c.goalIds.filter(gid=>gid!==id);save();render()}break;
+ case "delete-iep":if(confirm("Delete this profile and its goals? Existing resource snapshots will remain.")){if(c.iepId===id)selectIEP("");const ids=new Set(planGoals(id).map(g=>g.id));db.goals=db.goals.filter(g=>g.iepId!==id);db.ieps=db.ieps.filter(x=>x.id!==id);c.goalIds=c.goalIds.filter(gid=>!ids.has(gid));save();render()}break;
  case "go-studio":selectRoute("studio");break;case "go-library":selectRoute("library");break;
  case "sample-topic":c.topic=topic;if(topic==="Fractions"){c.grade="3";c.subject="Mathematics"}else if(topic==="Reading comprehension"||topic==="Opinion writing"){c.grade="3";c.subject="English Language Arts"}else if(topic==="Handwashing"){c.subject="Functional Life Skills"}else{c.grade="2";c.subject="Mathematics"}save();renderStudio();break;
  case "pick-config-standards":picker("standards",allStandards().filter(x=>x.state===c.state),c.standardIds,ids=>c.standardIds=ids,"Select the standards for this teaching bundle. Individual activity links can be edited later.");break;
- case "pick-config-goals":picker("goals",goalsFor(c.state),c.goalIds,ids=>c.goalIds=ids,"Choose measurable targets. Customize a template in the IEP goal bank for an individual learner.");break;
+ case "pick-config-goals":picker("goals",studioGoals(c.state),c.goalIds,ids=>c.goalIds=ids,"Choose measurable targets. Customize a template in the IEP goal bank for an individual learner.");break;
  case "remove-cfg-link":if(kind==="standard")c.standardIds=c.standardIds.filter(x=>x!==id);else c.goalIds=c.goalIds.filter(x=>x!==id);save();render();break;
- case "generate":{if(!clean(c.topic)){toast("Enter a lesson topic first.");$("#topic").focus();break}if(!c.types.length){toast("Choose at least one resource type.");break}if(c.duration<10||c.duration>180||c.questions<1||c.questions>10){toast("Duration must be 10–180 minutes and questions 1–10.");break}const standards=allStandards().filter(x=>c.standardIds.includes(x.id)&&x.state===c.state),goals=goalsFor(c.state).filter(x=>c.goalIds.includes(x.id));if((!standards.length||!goals.length)&&!confirm("No "+(!standards.length&&!goals.length?"standard or IEP goal":!standards.length?"standard":"IEP goal")+" selected. Create an unaligned draft and add links in the editor?"))break;const newP=makeProject(c,standards,goals);db.projects.unshift(newP);save();activeTab="all";selectRoute("editor",newP.id);toast("Teaching bundle created. Review each activity’s alignment.");break}
+ case "generate":{if(!clean(c.topic)){toast("Enter a lesson topic first.");$("#topic").focus();break}if(!c.types.length){toast("Choose at least one resource type.");break}if(c.duration<10||c.duration>180||c.questions<1||c.questions>10){toast("Duration must be 10–180 minutes and questions 1–10.");break}const standards=allStandards().filter(x=>c.standardIds.includes(x.id)&&x.state===c.state),goals=studioGoals(c.state).filter(x=>c.goalIds.includes(x.id)).map(({baseline,...g})=>g);if((!standards.length||!goals.length)&&!confirm("No "+(!standards.length&&!goals.length?"standard or IEP goal":!standards.length?"standard":"IEP goal")+" selected. Create an unaligned draft and add links in the editor?"))break;const newP=makeProject(c,standards,goals);newP.iepId=c.iepId||"";if(planById(c.iepId)?.accommodations)newP.differentiation+="\nAdditional IEP accommodations: "+planById(c.iepId).accommodations;db.projects.unshift(newP);save();activeTab="all";selectRoute("editor",newP.id);toast("Teaching bundle created. Review each activity’s alignment.");break}
  case "generate-ai":generateAI();break;
  case "open-project":activeTab="all";selectRoute("editor",id);break;
  case "duplicate-project":{let x=db.projects.find(x=>x.id===id);if(!x)break;let n=JSON.parse(JSON.stringify(x));n.id=uid();n.title+=" (copy)";n.createdAt=new Date().toISOString();n.activities.forEach(a=>{a.id=uid();a.reviewed=false});db.projects.unshift(n);save();render();toast("Resource duplicated as draft.");break}
@@ -255,17 +308,20 @@ document.addEventListener("click",async e=>{
  case "export-state-catalog":{const state=$("#catalogState").value;saveDownload(JSON.stringify(db.standards.filter(x=>x.state===state),null,2),"JustinsBook-"+state+"-standards.json","application/json");break}
  case "new-standard":addStandard();break;case "import-standards":importStandards();break;
  case "std-template":saveDownload(JSON.stringify([{state:"OH",grade:"2",subject:"Mathematics",code:"REPLACE-WITH-OFFICIAL-CODE",description:"Replace with the official standard wording or accurate summary.",source:SOURCES.OH,version:"REPLACE-WITH-VERSION",kind:"General",keywords:"optional searchable terms"}],null,2),"standards-import-template.json","application/json");break;
- case "use-standard":{let x=allStandards().find(y=>y.id===id);if(!x)break;if(c.state!==x.state){if(!confirm("Switch studio state to "+STATES[x.state]+"? Existing selected standards will be cleared."))break;c.state=x.state;c.standardIds=[];c.goalIds=c.goalIds.filter(id=>goalsFor(c.state).some(g=>g.id===id))}if(!c.standardIds.includes(id))c.standardIds.push(id);save();toast("Standard added to studio.");break}
+ case "use-standard":{let x=allStandards().find(y=>y.id===id);if(!x)break;if(c.state!==x.state){if(!confirm("Switch studio state to "+STATES[x.state]+"? Existing selected standards will be cleared."))break;if(planById(c.iepId)?.state!==x.state)selectIEP("");c.state=x.state;c.standardIds=[];c.goalIds=c.goalIds.filter(id=>goalsFor(c.state).some(g=>g.id===id))}if(!c.standardIds.includes(id))c.standardIds.push(id);save();toast("Standard added to studio.");break}
  case "delete-standard":if(confirm("Remove imported standard from bank? Existing resource snapshots remain intact.")){await commitCatalog([],[id]);c.standardIds=c.standardIds.filter(x=>x!==id);save();render()}break;
  case "new-goal":createGoal();break;case "customize-goal":createGoal(allGoals().find(x=>x.id===id));break;
- case "use-goal":{const goal=allGoals().find(x=>x.id===id);if(!goal)break;if(goal.state&&goal.state!=="ALL"&&goal.state!==c.state){toast("Choose "+STATES[goal.state]+" in the studio before using this state-scoped goal.");break}if(!c.goalIds.includes(id)){c.goalIds.push(id);save()}toast("Goal added to studio.");break;}
+ case "use-goal":{const goal=allGoals().find(x=>x.id===id);if(!goal)break;if(goal.iepId&&goal.iepId!==c.iepId){toast("Select that IEP profile first.");break}if(goal.state&&goal.state!=="ALL"&&goal.state!==c.state){toast("Choose "+STATES[goal.state]+" in the studio before using this state-scoped goal.");break}if(!c.goalIds.includes(id)){c.goalIds.push(id);save()}toast("Goal added to studio.");break;}
  case "delete-goal":if(confirm("Remove customized goal from bank? Existing resource snapshots remain intact.")){db.goals=db.goals.filter(x=>x.id!==id);c.goalIds=c.goalIds.filter(x=>x!==id);save();render()}break;
  case "backup":saveDownload(JSON.stringify(db,null,2),"JustinsBook-workspace-backup.json","application/json");break;
- case "restore":pickFile(".json",async text=>{let v=JSON.parse(text);if(!validBackup(v))throw Error("Not a supported Justin’s Book workspace backup.");if(!confirm("Replace this device's workspace with the backup? Export your existing workspace first if needed."))return;await commitCatalog(v.standards,[],true);db={...v,config:{...defaults(),...v.config}};activeId=null;save();selectRoute("library");toast("Workspace restored.")});break;
+ case "restore":pickFile(".json",async text=>{let v=JSON.parse(text);if(!validBackup(v))throw Error("Not a supported Justin’s Book workspace backup.");if(!confirm("Replace this device's workspace with the backup? Export your existing workspace first if needed."))return;await commitCatalog(v.standards,[],true);db={...v,ieps:v.ieps||[],config:{...defaults(),...v.config}};activeId=null;save();selectRoute("library");toast("Workspace restored.")});break;
  }}catch(err){console.error(err);toast("Could not complete the action: "+err.message)}
 });
-$("#menuBtn").onclick=()=>$(".sidebar").classList.toggle("open");
+$("#menuBtn").onclick=()=>{const open=$(".sidebar").classList.toggle("open");$("#menuBtn").setAttribute("aria-expanded",String(open))};
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&$(".sidebar").classList.contains("open")){$(".sidebar").classList.remove("open");$("#menuBtn").setAttribute("aria-expanded","false");$("#menuBtn").focus()}});
+document.addEventListener("pointerdown",e=>{const sidebar=$(".sidebar");if(sidebar.classList.contains("open")&&!sidebar.contains(e.target)&&!$("#menuBtn").contains(e.target)){sidebar.classList.remove("open");$("#menuBtn").setAttribute("aria-expanded","false")}});
 $(".brand").onclick=e=>{e.preventDefault();selectRoute("studio")};
 modal.addEventListener("click",e=>{if(e.target===modal)closeModal()});
+initTheme();
 initializeWorkspace();
 if("serviceWorker" in navigator&&location.protocol!=="file:")navigator.serviceWorker.register("sw.js").catch(()=>{});
