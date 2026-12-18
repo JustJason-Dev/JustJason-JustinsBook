@@ -1,0 +1,336 @@
+{
+  "source": "https://asn.desire2learn.com",
+  "note": "These Published framework listings did not return a public full JSON file (HTTP 404). No text was invented. Import verified replacements from issuing agencies when available.",
+  "frameworks": [
+    {
+      "state": "ME",
+      "id": "D21144978",
+      "error": "HTTP 404",
+      "title": "RSU 25 Promotion Standards for Mathematics 1-2"
+    },
+    {
+      "state": "ME",
+      "id": "D21144833",
+      "error": "HTTP 404",
+      "title": "RSU 25 Promotion Standards for Mathematics 5-8"
+    },
+    {
+      "state": "ME",
+      "id": "D21144895",
+      "error": "HTTP 404",
+      "title": "RSU 25 Promotion Standards for English Language Arts 1-8"
+    },
+    {
+      "state": "ME",
+      "id": "D21144799",
+      "error": "HTTP 404",
+      "title": "RSU 25 Promotion Standards for Science 5-8"
+    },
+    {
+      "state": "FL",
+      "id": "D21224259",
+      "error": "HTTP 404",
+      "title": "Health Science"
+    },
+    {
+      "state": "ME",
+      "id": "D21144867",
+      "error": "HTTP 404",
+      "title": "RSU 25 Promotion Standards for Social Studies 5-8"
+    },
+    {
+      "state": "MI",
+      "id": "D2968388",
+      "error": "HTTP 404",
+      "title": "Michigan Integrated Technology Competencies for Students (MITECS)"
+    },
+    {
+      "state": "ME",
+      "id": "D21170022",
+      "error": "HTTP 404",
+      "title": "Finish Carpentry"
+    },
+    {
+      "state": "ME",
+      "id": "D21168723",
+      "error": "HTTP 404",
+      "title": "Electrical 1"
+    },
+    {
+      "state": "ME",
+      "id": "D21172612",
+      "error": "HTTP 404",
+      "title": "Pre-Nursing Standards"
+    },
+    {
+      "state": "ME",
+      "id": "D21138089",
+      "error": "HTTP 404",
+      "title": "Apple Technology & App Development"
+    },
+    {
+      "state": "ME",
+      "id": "D21172447",
+      "error": "HTTP 404",
+      "title": "Pre-Nursing Internship Standards"
+    },
+    {
+      "state": "ME",
+      "id": "D21168423",
+      "error": "HTTP 404",
+      "title": "Crime Investigation & Criminology"
+    },
+    {
+      "state": "ME",
+      "id": "D21168385",
+      "error": "HTTP 404",
+      "title": "Child Care"
+    },
+    {
+      "state": "ME",
+      "id": "D21168683",
+      "error": "HTTP 404",
+      "title": "Early Childhood"
+    },
+    {
+      "state": "ME",
+      "id": "D21173147",
+      "error": "HTTP 404",
+      "title": "Video and Multimedia Journalism"
+    },
+    {
+      "state": "ME",
+      "id": "D21171481",
+      "error": "HTTP 404",
+      "title": "Forestry & Wildlife Management"
+    },
+    {
+      "state": "ME",
+      "id": "D21169163",
+      "error": "HTTP 404",
+      "title": "EMT Basic Standards"
+    },
+    {
+      "state": "FL",
+      "id": "D21152745",
+      "error": "HTTP 404",
+      "title": "Health Science"
+    },
+    {
+      "state": "ME",
+      "id": "D21172339",
+      "error": "HTTP 404",
+      "title": "Outdoor Leadership"
+    },
+    {
+      "state": "ME",
+      "id": "D21178288",
+      "error": "HTTP 404",
+      "title": "Automotive Service"
+    },
+    {
+      "state": "ME",
+      "id": "D21171306",
+      "error": "HTTP 404",
+      "title": "Food Preparation"
+    },
+    {
+      "state": "ME",
+      "id": "D21172162",
+      "error": "HTTP 404",
+      "title": "Machinist Operations"
+    },
+    {
+      "state": "ME",
+      "id": "D21168265",
+      "error": "HTTP 404",
+      "title": "Broadcasting & Multimedia Production"
+    },
+    {
+      "state": "ME",
+      "id": "D21170231",
+      "error": "HTTP 404",
+      "title": "Firefighting"
+    },
+    {
+      "state": "ME",
+      "id": "D21172945",
+      "error": "HTTP 404",
+      "title": "Restaurant Operations"
+    },
+    {
+      "state": "ME",
+      "id": "D21171574",
+      "error": "HTTP 404",
+      "title": "IT Support Specialist"
+    },
+    {
+      "state": "ME",
+      "id": "D21171823",
+      "error": "HTTP 404",
+      "title": "Law Enforcement & Police Patrol"
+    },
+    {
+      "state": "ME",
+      "id": "D21178056",
+      "error": "HTTP 404",
+      "title": "Automotive Systems"
+    },
+    {
+      "state": "ME",
+      "id": "D21172770",
+      "error": "HTTP 404",
+      "title": "Residential Construction"
+    },
+    {
+      "state": "FL",
+      "id": "D21223667",
+      "error": "HTTP 404",
+      "title": "Education & Training"
+    },
+    {
+      "state": "ME",
+      "id": "D21172040",
+      "error": "HTTP 404",
+      "title": "Machine Tool Standards"
+    },
+    {
+      "state": "FL",
+      "id": "D21219514",
+      "error": "HTTP 404",
+      "title": "Architecture and Construction"
+    },
+    {
+      "state": "ME",
+      "id": "D21168943",
+      "error": "HTTP 404",
+      "title": "Electrical II"
+    },
+    {
+      "state": "FL",
+      "id": "D21222071",
+      "error": "HTTP 404",
+      "title": "Business Management & Administration"
+    },
+    {
+      "state": "FL",
+      "id": "D21231340",
+      "error": "HTTP 404",
+      "title": "Manufacturing"
+    },
+    {
+      "state": "FL",
+      "id": "D21220954",
+      "error": "HTTP 404",
+      "title": "Arts, A/V Technology & Communications"
+    },
+    {
+      "state": "FL",
+      "id": "D21230392",
+      "error": "HTTP 404",
+      "title": "Hospitality & Tourism"
+    },
+    {
+      "state": "ME",
+      "id": "D21168514",
+      "error": "HTTP 404",
+      "title": "CTE Academy"
+    },
+    {
+      "state": "FL",
+      "id": "D21231888",
+      "error": "HTTP 404",
+      "title": "Transportation, Distribution & Logistics"
+    },
+    {
+      "state": "ME",
+      "id": "D21134362",
+      "error": "HTTP 404",
+      "title": "Maine Learning Results: Life and Career Ready Standards"
+    },
+    {
+      "state": "FL",
+      "id": "D21230978",
+      "error": "HTTP 404",
+      "title": "Human Services"
+    },
+    {
+      "state": "FL",
+      "id": "D21214777",
+      "error": "HTTP 404",
+      "title": "Information Technology"
+    },
+    {
+      "state": "FL",
+      "id": "D21162495",
+      "error": "HTTP 404",
+      "title": "Transportation, Distribution & Logistics"
+    },
+    {
+      "state": "FL",
+      "id": "D21148408",
+      "error": "HTTP 404",
+      "title": "Architecture & Construction"
+    },
+    {
+      "state": "FL",
+      "id": "D21151027",
+      "error": "HTTP 404",
+      "title": "Business Management & Administration"
+    },
+    {
+      "state": "FL",
+      "id": "D21156193",
+      "error": "HTTP 404",
+      "title": "Hospitality and Tourism"
+    },
+    {
+      "state": "FL",
+      "id": "D21156779",
+      "error": "HTTP 404",
+      "title": "Human Services"
+    },
+    {
+      "state": "FL",
+      "id": "D21152152",
+      "error": "HTTP 404",
+      "title": "Education & Training"
+    },
+    {
+      "state": "FL",
+      "id": "D21149880",
+      "error": "HTTP 404",
+      "title": "Arts, A/V Technology & Communication"
+    },
+    {
+      "state": "FL",
+      "id": "D21157170",
+      "error": "HTTP 404",
+      "title": "Information Technology"
+    },
+    {
+      "state": "FL",
+      "id": "D21161955",
+      "error": "HTTP 404",
+      "title": "Manufacturing"
+    },
+    {
+      "state": "MD",
+      "id": "D21014920",
+      "error": "HTTP 404",
+      "title": "Maryland Middle School United States History Framework"
+    },
+    {
+      "state": "TX",
+      "id": "D21645962",
+      "error": "HTTP 404",
+      "title": "Texas Essential Knowledge and Skills for Career and Technical Education: Law Enforcement II"
+    },
+    {
+      "state": "TX",
+      "id": "D21646087",
+      "error": "HTTP 404",
+      "title": "Texas Essential Knowledge and Skills for Career and Technical Education: Lifetime Nutrition and Wellness"
+    }
+  ]
+}
