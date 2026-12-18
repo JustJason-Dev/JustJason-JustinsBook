@@ -105,3 +105,16 @@ function catalogWrite(store,records=[],deletions=[],replace=false){
  if(replace)obj.clear();for(const id of deletions)obj.delete(id);for(const record of records)obj.put(record);
  });
 }
+
+/* Reconstruct compact, lossless bundled standards chunks (legacy arrays still work). */
+function unpackStateChunk(raw){
+ if(Array.isArray(raw))return raw;
+ if(!raw||raw.schema!==2||!Array.isArray(raw.groups))throw Error("Invalid state pack schema");
+ const result=[];
+ for(const group of raw.groups){
+  if(!group.common||!Array.isArray(group.fields)||!Array.isArray(group.rows))throw Error("Invalid state pack group");
+  for(const row of group.rows){if(!Array.isArray(row)||row.length!==group.fields.length)throw Error("Invalid state pack row");result.push({...group.common,...Object.fromEntries(group.fields.map((k,i)=>[k,row[i]]))});}
+ }
+ if(result.length!==raw.count)throw Error("State pack count mismatch");
+ return result;
+}
