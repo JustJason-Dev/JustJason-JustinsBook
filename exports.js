@@ -25,22 +25,41 @@ function alignLines(a,p){
 }
 function filename(p,suffix){return p.title.replace(/[^\p{L}\p{N} _-]/gu,"").trim().slice(0,65).replace(/\s+/g,"-")+"-"+suffix}
 function saveDownload(data,name,mime){const blob=new Blob([data],{type:mime||"application/octet-stream"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000)}
+function sourceCredit(p){
+ const r=p.sourceReference;if(!r||!safeUrl(r.url))return "";
+ return "Reading source: "+r.title+" — "+r.provider+" contributors. "+r.url+" | "+(r.license||"CC BY-SA 4.0")+" https://creativecommons.org/licenses/by-sa/4.0/ | Extract shortened; source-derived reading and excerpts retain the source license. Verify suitability and accuracy.";
+}
+function isStudentResource(type){return ["worksheet","assessment","activity"].includes(type)}
+function responseLines(a){return a.role==="reference"?0:Number.isInteger(a.responseLines)?Math.max(0,Math.min(8,a.responseLines)):a.answer?2:0}
+function resourceTitle(type){return TYPES.find(t=>t.id===type)?.name||"Alignment report"}
 function makeDocx(p,type,teacher){
  const line=(s,style="",bold=false)=>String(s??"").split("\n").map(t=>'<w:p><w:pPr>'+(style?'<w:pStyle w:val="'+style+'"/>':'')+'</w:pPr><w:r>'+(bold?'<w:rPr><w:b/></w:rPr>':'')+'<w:t xml:space="preserve">'+X(t)+'</w:t></w:r></w:p>').join("");
- const title=type==="lesson"?"Lesson plan":type==="worksheet"?"Worksheet":type==="assessment"?"Assessment":"Alignment report";
- let body=line(p.title,"Title")+line(title+" · "+prettyGrade(p.grade)+" · "+p.subject,"Subtitle");
- if(teacher||type==="lesson"||type==="alignment"){
- body+=line("Learning objective","Heading1")+line(p.objective)+line("Materials","Heading1")+line(p.materials)+line("Duration: "+p.duration+" minutes")+line("Accommodations","Heading1")+line(p.supports.join("; ")||"None entered")+line("Differentiation","Heading1")+line(p.differentiation)+line("Progress monitoring","Heading1")+line(p.measurement);
- if(p.notes)body+=line("Teacher notes","Heading1")+line(p.notes);
- }else body+=line("Name: _______________________    Date: ______________");
+ const title=resourceTitle(type),student=isStudentResource(type);
  const acts=type==="alignment"?p.activities:p.activities.filter(a=>a.type===type);
- for(const a of acts){
- body+=line(a.title+(a.minutes?" ("+a.minutes+" min)":""),"Heading1")+line(a.content);
- if(!teacher&&type!=="lesson"&&type!=="alignment"&&a.answer)body+=line("Answer: __________________________________________")+line("__________________________________________________");
- if(teacher||type==="lesson"||type==="alignment"){
- if(a.answer)body+=line("Suggested answer / scoring: "+a.answer,"",true);
- for(const l of alignLines(a,p))body+=line(l);
- }}
+ const blank=()=>'<w:p><w:pPr><w:spacing w:after="130"/><w:pBdr><w:bottom w:val="single" w:sz="4" w:color="999999"/><w:between w:val="single" w:sz="4" w:color="999999"/></w:pBdr></w:pPr><w:r><w:t xml:space="preserve"> </w:t></w:r></w:p>';
+ const pageBreak='<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
+ let body=line(p.title,"Title")+line(title+" · "+prettyGrade(p.grade)+" · "+p.subject,"Subtitle");
+ if(student){
+  body+=line("Name: ____________________________     Date: ______________");
+  body+=line(type==="activity"?"Directions: Work through the task cards. Use your usual response tools and record or show your answers.":"Directions: Read the reference or example if provided. Complete each question. Show your work or use your usual response method.");
+  for(const [i,a] of acts.entries()){
+   if(type==="activity"&&i>0)body+=pageBreak;
+   body+=line(a.title,"Heading1")+line(a.content);
+   for(let j=0;j<responseLines(a);j++)body+=blank();
+  }
+  if(sourceCredit(p))body+=line(sourceCredit(p));
+  if(teacher){
+   body+=pageBreak+line("Teacher answer key and scoring guide","Title");
+   for(const a of acts.filter(x=>x.answer))body+=line(a.title,"Heading1")+line(a.answer);
+   body+=pageBreak+line("Teacher-only alignment and accommodations","Title")+line(p.supports.join("; "))+line(p.measurement);
+   for(const a of acts)body+=line(a.title,"Heading1")+alignLines(a,p).map(x=>line(x)).join("");
+  }
+ }else{
+  body+=line("Learning objective","Heading1")+line(p.objective)+line("Materials","Heading1")+line(p.materials)+line("Duration: "+p.duration+" minutes")+line("Accommodations","Heading1")+line(p.supports.join("; ")||"None entered")+line("Differentiation","Heading1")+line(p.differentiation)+line("Progress monitoring","Heading1")+line(p.measurement);
+  if(p.notes)body+=line("Teacher notes","Heading1")+line(p.notes);
+  for(const a of acts){body+=line(a.title+(a.minutes?" ("+a.minutes+" min)":""),"Heading1")+line(a.content);if(a.answer)body+=line("Expected response / scoring: "+a.answer,"",true);for(const l of alignLines(a,p))body+=line(l);}
+  if(sourceCredit(p))body+=line(sourceCredit(p));
+ }
  const document=XML+'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'+body+'<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1080" w:right="1080" w:bottom="1080" w:left="1080"/></w:sectPr></w:body></w:document>';
  const style=(id,name,size,color,bold=false)=>'<w:style w:type="paragraph" w:styleId="'+id+'"><w:name w:val="'+name+'"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="140" w:after="90"/></w:pPr><w:rPr><w:color w:val="'+color+'"/><w:sz w:val="'+size+'"/>'+(bold?'<w:b/>':'')+'</w:rPr></w:style>';
  const styles=XML+'<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="'+(p.supports.includes("Large print")?28:23)+'"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:pPr><w:spacing w:after="100"/></w:pPr></w:style>'+style("Title","Title",40,"4836A7",true)+style("Subtitle","Subtitle",24,"6A637A")+style("Heading1","Heading 1",28,"4836A7",true)+'</w:styles>';
@@ -52,11 +71,26 @@ function pptShape(id,name,x,y,w,h,txt="",size=2400,color="25243B",bold=false,bg=
  const paras=String(txt).split("\n").map(t=>'<a:p><a:pPr marL="0" marR="0"><a:lnSpc><a:spcPct val="110000"/></a:lnSpc></a:pPr><a:r><a:rPr lang="en-US" sz="'+size+'" b="'+(bold?1:0)+'"><a:solidFill><a:srgbClr val="'+color+'"/></a:solidFill><a:latin typeface="Arial"/></a:rPr><a:t>'+X(t)+'</a:t></a:r><a:endParaRPr lang="en-US"/></a:p>').join("");
  return '<p:sp><p:nvSpPr><p:cNvPr id="'+id+'" name="'+X(name)+'"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="'+x+'" y="'+y+'"/><a:ext cx="'+w+'" cy="'+h+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'+(bg?'<a:solidFill><a:srgbClr val="'+bg+'"/></a:solidFill>':'<a:noFill/>')+'<a:ln><a:noFill/></a:ln></p:spPr><p:txBody><a:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0"/><a:lstStyle/>'+paras+'</p:txBody></p:sp>';
 }
-function splitText(s,max=340){const out=[];let chunk="";for(let paragraph of String(s).split("\n")){for(let word of paragraph.split(/\s+/)){if(word.length>max){if(chunk.trim())out.push(chunk.trim());chunk="";for(let i=0;i<word.length;i+=max)out.push(word.slice(i,i+max));continue}if((chunk+" "+word).length>max){out.push(chunk.trim());chunk=""}chunk+=(chunk?" ":"")+word}chunk+="\n"}if(chunk.trim())out.push(chunk.trim());return out.length?out:[""]}
+function splitText(s,max=270){
+ const out=[];let current="";
+ const flush=()=>{if(current.trim())out.push(current.trim());current=""};
+ for(const paragraph of String(s).split("\n")){
+  if(current){if(current.length>=max||current.split("\n").length>=5)flush();else current+="\n"}
+  for(let word of paragraph.split(/\s+/).filter(Boolean)){
+   while(word.length>max){flush();out.push(word.slice(0,max));word=word.slice(max)}
+   if(!word)continue;
+   const sep=current&&!current.endsWith("\n")?" ":"";
+   if(current.length+sep.length+word.length>max)flush();
+   current+=(current&&!current.endsWith("\n")?" ":"")+word;
+  }
+ }
+ flush();return out.length?out:[""];
+}
 function makePptx(p,teacher){
  let slides=[{title:p.title,body:prettyGrade(p.grade)+" · "+p.subject+"\n"+p.objective,footer:"Justin's Book"}];
  const acts=p.activities.filter(a=>a.type==="slides");
- for(const a of acts){const chunks=splitText(a.content,280);chunks.forEach((body,i)=>slides.push({title:a.title+(i?" (continued)":""),body,footer:"Student activity"}))}
+ for(const a of acts){const chunks=splitText(a.content,220);chunks.forEach((body,i)=>slides.push({title:a.title+(i?" (continued)":""),body,footer:"Student activity"}))}
+ if(sourceCredit(p))splitText(sourceCredit(p),230).forEach((body,i)=>slides.push({title:i?"Reading source (continued)":"Reading source",body,footer:"Source attribution"}));
  if(teacher){
  slides.push({title:"Educator reference",body:"The following slides contain teacher-only IEP and academic alignment details. Do not present or share with students.",footer:"Teacher copy"});
  for(const a of acts){const chunks=splitText((a.answer?"Suggested response: "+a.answer+"\n":"")+alignLines(a,p).join("\n"),270);chunks.forEach((body,i)=>slides.push({title:"Alignment: "+a.title+(i?" (continued)":""),body,footer:"Teacher reference"}))}
@@ -73,20 +107,43 @@ function makePptx(p,teacher){
  f["ppt/slideMasters/slideMaster1.xml"]=master;f["ppt/slideMasters/_rels/slideMaster1.xml.rels"]=rels([["rId1","slideLayout","../slideLayouts/slideLayout1.xml"],["rId2","theme","../theme/theme1.xml"]]);
  f["ppt/slideLayouts/slideLayout1.xml"]=layout;f["ppt/slideLayouts/_rels/slideLayout1.xml.rels"]=rels([["rId1","slideMaster","../slideMasters/slideMaster1.xml"]]);f["ppt/theme/theme1.xml"]=theme;
  slides.forEach((s,i)=>{
- const bsize=s.body.length>220?2200:s.body.length>150?2700:3400;
- const shapes=pptShape(2,"Accent",0,0,12192000,190500,"",100,"FFFFFF",false,"6652D6")+pptShape(3,"Header",750000,550000,10692000,1300000,s.title.length>85?s.title.slice(0,82)+"…":s.title,s.title.length>45?3200:4300,"4836A7",true)+pptShape(4,"Lesson body",760000,2080000,10672000,3650000,s.body,bsize,"25243B")+pptShape(5,"Footer",760000,6150000,10672000,450000,s.footer+"  ·  "+(i+1),1500,"6A637A");
+ const bsize=s.body.length>220?2000:s.body.length>150?2400:3000;
+ const shapes=pptShape(2,"Header background",0,0,12192000,1630000,"",100,"FFFFFF",false,i===0?"492477":"6838A8")+pptShape(3,"Header",700000,380000,10800000,1100000,s.title.length>85?s.title.slice(0,82)+"…":s.title,s.title.length>45?2900:3900,"FFFFFF",true)+pptShape(6,"Content panel",570000,1900000,11050000,4000000,"",100,"25243B",false,"F7F2FC")+pptShape(4,"Lesson body",900000,2150000,10400000,3480000,s.body,bsize,"25243B")+pptShape(7,"Accent",700000,6050000,1400000,90000,"",100,"FFFFFF",false,"EA823D")+pptShape(5,"Footer",760000,6250000,10672000,350000,s.footer+"  ·  "+(i+1),1500,"6A637A");
+
  f["ppt/slides/slide"+(i+1)+".xml"]=XML+'<p:sld '+PPTNS+'><p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>'+slideTreeStart+shapes+'</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>';
  f["ppt/slides/_rels/slide"+(i+1)+".xml.rels"]=rels([["rId1","slideLayout","../slideLayouts/slideLayout1.xml"]]);
  });
  return zipBytes(f);
 }
+function resourcePrintHTML(p,type,teacher){
+ const acts=type==="alignment"?p.activities:p.activities.filter(x=>x.type===type),student=isStudentResource(type);
+ let html='<header><div class="subject">'+esc(resourceTitle(type)+" · "+prettyGrade(p.grade)+" · "+p.subject)+'</div><h1>'+esc(p.title)+'</h1></header>';
+ if(student){
+  html+='<div class="name-row"><span>Name: __________________________</span><span>Date: ______________</span></div><p class="instructions">'+(type==="activity"?"Work through the task cards. Show your responses using your preferred method.":"Read the reference or example, if provided. Answer each question using your usual response tools. Show your work where needed.")+'</p>';
+  for(const item of acts){
+   const ref=item.role==="reference"||!item.answer;
+   html+='<section class="'+(ref?"reference":"question")+(type==="activity"?" station":"")+'"><h2>'+esc(item.title)+'</h2><p>'+esc(item.content)+'</p>';
+   for(let j=0;j<responseLines(item);j++)html+='<div class="answer"></div>';
+   html+='</section>';
+  }
+  if(sourceCredit(p))html+='<aside class="credit">'+esc(sourceCredit(p))+'</aside>';
+  if(teacher){
+   html+='<div class="answer-key"><h1>Teacher answer key</h1><p>Keep separate from student copies.</p>';
+   for(const item of acts.filter(x=>x.answer))html+='<section><h2>'+esc(item.title)+'</h2><p>'+esc(item.answer)+'</p></section>';
+   html+='</div><div class="answer-key"><h1>Teacher-only alignment</h1><p>'+esc(p.measurement)+'</p><p>'+esc(p.supports.join("; "))+'</p>';
+   for(const item of acts)html+='<section><h2>'+esc(item.title)+'</h2>'+alignLines(item,p).map(l=>'<p class="alignment">'+esc(l)+'</p>').join("")+'</section>';
+   html+='</div>';
+  }
+ }else{
+ html+='<h2>Learning objective</h2><p>'+esc(p.objective)+'</p><h2>Materials and accommodations</h2><p>'+esc(p.materials+"\n"+p.supports.join("; "))+'</p><h2>Differentiation and monitoring</h2><p>'+esc(p.differentiation+"\n"+p.measurement)+'</p>';
+ for(const item of acts)html+='<section><h2>'+esc(item.title+(item.minutes?" ("+item.minutes+" min)":""))+'</h2><p>'+esc(item.content)+'</p>'+(item.answer?'<p><b>Expected response and scoring:</b> '+esc(item.answer)+'</p>':"")+alignLines(item,p).map(l=>'<p class="alignment">'+esc(l)+'</p>').join("")+'</section>';
+ if(sourceCredit(p))html+='<aside class="credit">'+esc(sourceCredit(p))+'</aside>';
+ }
+ return '<!doctype html><html><head><meta charset="utf-8"><title>'+esc(p.title+" — "+resourceTitle(type))+'</title><style>@page{size:letter;margin:0.55in}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#222;max-width:780px;margin:24px auto;padding:12px;font-size:'+(p.supports.includes("Large print")?19:15)+'px}header{border-bottom:3px solid #6541a8;padding:0 0 8px;margin-bottom:14px}.subject{font-size:.78em;font-weight:bold;text-transform:uppercase;letter-spacing:.5px;color:#53437a}h1{font-size:1.75em;margin:8px 0;color:#3b245c}h2{font-size:1.07em;margin:0 0 7px}p{white-space:pre-wrap;line-height:1.5;overflow-wrap:anywhere;margin:5px 0 10px}section{border:1px solid #ccc;border-radius:6px;padding:12px;margin:10px 0;break-inside:avoid}.reference{border-left:4px solid #6541a8;background:#f4f2f8}.name-row{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;margin-bottom:12px;font-weight:bold}.instructions{font-style:italic}.answer{height:30px;border-bottom:1px solid #888;margin-top:4px}.alignment,.credit{font-size:.8em;color:#555;overflow-wrap:anywhere}.credit{padding:8px 0;border-top:1px solid #ccc}.answer-key{break-before:page}.station{break-before:page}.station:first-of-type{break-before:auto}button{padding:11px 18px;background:#6541a8;color:#fff;border:0;border-radius:7px;margin-bottom:12px;font-size:14px;cursor:pointer}@media print{button{display:none}body{margin:0;padding:0;max-width:none}.reference{background:white}section{break-inside:avoid}h2{break-after:avoid}}</style></head><body><button onclick="window.print()">Print / Save as PDF</button>'+html+'</body></html>';
+}
 function printResource(p,type,teacher){
  const w=window.open("","_blank");if(!w){alert("Allow pop-ups to open the print preview.");return}
- let a=type==="alignment"?p.activities:p.activities.filter(x=>x.type===type);
- let html='<h1>'+esc(p.title)+'</h1><p>'+esc((TYPES.find(t=>t.id===type)?.name||"Alignment report")+" · "+prettyGrade(p.grade)+" · "+p.subject)+'</p>';
- if(teacher||type==="lesson"||type==="alignment"){html+='<h2>Learning objective</h2><p>'+esc(p.objective)+'</p><h2>Materials and accommodations</h2><p>'+esc(p.materials+"\n"+p.supports.join("; "))+'</p><h2>Differentiation and monitoring</h2><p>'+esc(p.differentiation+"\n"+p.measurement)+'</p>';}else html+='<p>Name: ____________________ Date: ____________</p>';
- for(let item of a){html+='<section><h2>'+esc(item.title+(item.minutes?" ("+item.minutes+" min)":""))+'</h2><p>'+esc(item.content)+'</p>';if(teacher||type==="lesson"||type==="alignment"){if(item.answer)html+='<p><b>Suggested answer/scoring: </b>'+esc(item.answer)+'</p>';for(let l of alignLines(item,p))html+='<p class="alignment">'+esc(l)+'</p>'}else if(item.answer)html+='<div class="answer"></div><div class="answer"></div>';html+='</section>'}
- w.document.write('<!doctype html><html><head><title>'+esc(p.title)+'</title><style>body{font-family:Arial,sans-serif;color:#222;max-width:780px;margin:30px auto;padding:15px;font-size:'+ (p.supports.includes("Large print")?19:15)+'px}h1{color:#4936a8}h2{font-size:1.15em}p{white-space:pre-wrap;line-height:1.5;overflow-wrap:anywhere}section{border-top:1px solid #ddd;padding:8px 0;break-inside:avoid}.alignment{font-size:.85em;color:#444}.answer{height:25px;border-bottom:1px solid #888}button{padding:10px 20px;background:#6552d6;color:#fff;border:0;border-radius:6px}@media print{button{display:none}body{margin:0;padding:0}section{break-inside:auto}}</style></head><body><button onclick="window.print()">Print / Save as PDF</button>'+html+'</body></html>');w.document.close();
+ w.document.write(resourcePrintHTML(p,type,teacher));w.document.close();
 }
 function alignmentCSV(p){
  const row=values=>values.map(v=>'"'+String(v??"").replace(/"/g,'""').replace(/^([=+\-@])/,"'$1")+'"').join(",");

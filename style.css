@@ -161,3 +161,7 @@ dialog::backdrop{background:#1c102d85;backdrop-filter:blur(4px)}
 .topbar .theme-toggle span:first-child{color:var(--purple)}
 [data-theme="dark"] .topbar .theme-toggle span:first-child{color:#ffd186}
 .sidebar nav button:focus-visible,.brand:focus-visible{outline:3px solid #ffb35e;outline-offset:2px}
+
+.source-detail{padding:12px 14px;background:var(--subtle);border:1px solid var(--line);border-radius:12px;margin:10px 0 15px}.source-detail summary{font-weight:700;cursor:pointer;color:var(--purple-dark)}.source-detail[open] summary{margin-bottom:12px}.source-detail textarea{min-height:115px}.activity textarea[data-activity-field="content"]{min-height:165px}
+
+.source-search{margin:0 0 14px}.source-search .check{margin-bottom:8px}.source-result{margin:10px 0;padding:14px}.source-extract{white-space:pre-wrap;max-height:220px;overflow:auto;font-size:13px}
