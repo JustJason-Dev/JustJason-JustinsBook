@@ -32,6 +32,16 @@ function sourceCredit(p){
 function isStudentResource(type){return ["worksheet","assessment","activity"].includes(type)}
 function responseLines(a){return a.role==="reference"?0:Number.isInteger(a.responseLines)?Math.max(0,Math.min(8,a.responseLines)):a.answer?2:0}
 function resourceTitle(type){return TYPES.find(t=>t.id===type)?.name||"Alignment report"}
+// Original, deterministic task visuals; never use answer fields.
+function taskGraphic(a){
+ const q=String(a.content||'').split('Choose one:')[0];let cells=[],label='';
+ let m=q.match(/(?:strip|bar) (?:has|is divided into) (\d+) equal parts/i);
+ if(m&&+m[1]>=2&&+m[1]<=16){cells=Array(+m[1]).fill('');label='Fraction strip';}
+ else if(/\b(count|how much|worth|total)\b/i.test(q)&&!/\b(costs|more|less|change|draw|make)\b/i.test(q)){for(const x of q.matchAll(/\b(\d+)\s+(penn(?:y|ies)|nickels?|dimes?|quarters?)\b/gi)){if(+x[1]>20)return null;for(let i=0;i<+x[1];i++)cells.push(x[2].toLowerCase().startsWith('penn')?'P':x[2][0].toUpperCase());}if(cells.length)label='Coin models (P penny, N nickel, D dime, Q quarter)';}
+ if(!cells.length||cells.length>24)return null;return {cells,label};
+}
+function graphicHTML(a){const g=taskGraphic(a);if(!g)return '';return '<figure style="margin:10px 0"><figcaption>'+esc(g.label)+'</figcaption><div style="display:flex;flex-wrap:wrap;gap:4px">'+g.cells.map(c=>'<span style="display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border:2px solid #444;border-radius:'+(c?'50%':'0')+';color:#111">'+esc(c)+'</span>').join('')+'</div></figure>';}
+function graphicWord(a){const g=taskGraphic(a);if(!g)return '';return '<w:p><w:r><w:t>'+X(g.label)+'</w:t></w:r></w:p><w:tbl><w:tblPr><w:tblBorders>'+['top','left','bottom','right','insideH','insideV'].map(k=>'<w:'+k+' w:val="single" w:sz="12" w:color="444444"/>').join('')+'</w:tblBorders></w:tblPr>'+Array.from({length:Math.ceil(g.cells.length/12)},(_,i)=>'<w:tr>'+g.cells.slice(i*12,i*12+12).map(c=>'<w:tc><w:tcPr><w:tcW w:w="600" w:type="dxa"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:t xml:space="preserve">'+X(c||' ')+'</w:t></w:r></w:p></w:tc>').join('')+'</w:tr>').join('')+'</w:tbl>';}
 function makeDocx(p,type,teacher){
  const line=(s,style="",bold=false)=>String(s??"").split("\n").map(t=>'<w:p><w:pPr>'+(style?'<w:pStyle w:val="'+style+'"/>':'')+'</w:pPr><w:r>'+(bold?'<w:rPr><w:b/></w:rPr>':'')+'<w:t xml:space="preserve">'+X(t)+'</w:t></w:r></w:p>').join("");
  const title=resourceTitle(type),student=isStudentResource(type);
@@ -44,7 +54,7 @@ function makeDocx(p,type,teacher){
   body+=line(type==="activity"?"Directions: Work through the task cards. Use your usual response tools and record or show your answers.":"Directions: Read the reference or example if provided. Complete each question. Show your work or use your usual response method.");
   for(const [i,a] of acts.entries()){
    if(type==="activity"&&i>0)body+=pageBreak;
-   body+=line(a.title,"Heading1")+line(a.content);
+   body+=line(a.title,"Heading1")+line(a.content)+graphicWord(a);
    for(let j=0;j<responseLines(a);j++)body+=blank();
   }
   if(sourceCredit(p))body+=line(sourceCredit(p));
@@ -122,7 +132,7 @@ function resourcePrintHTML(p,type,teacher){
   html+='<div class="name-row"><span>Name: __________________________</span><span>Date: ______________</span></div><p class="instructions">'+(type==="activity"?"Work through the task cards. Show your responses using your preferred method.":"Read the reference or example, if provided. Answer each question using your usual response tools. Show your work where needed.")+'</p>';
   for(const item of acts){
    const ref=item.role==="reference"||!item.answer;
-   html+='<section class="'+(ref?"reference":"question")+(type==="activity"?" station":"")+'"><h2>'+esc(item.title)+'</h2><p>'+esc(item.content)+'</p>';
+   html+='<section class="'+(ref?"reference":"question")+(type==="activity"?" station":"")+'"><h2>'+esc(item.title)+'</h2><p>'+esc(item.content)+'</p>'+graphicHTML(item);
    for(let j=0;j<responseLines(item);j++)html+='<div class="answer"></div>';
    html+='</section>';
   }

@@ -1,4 +1,7 @@
-# Justin's Book v0.4.0 — Kindness.exe Project
+# v0.5.0 update
+The AI button now uses WebLLM in the browser, with Qwen2.5-3B, downloaded on first use from external model hosting. Requires WebGPU and sufficient memory/storage. No paid API key is used by this button. The existing optional server is retained for compatibility but is not needed. AI outputs are drafts; review answers and alignment. Coin and fraction task visuals are included in print and Word exports when recognized. Other tasks retain text layouts. The model runtime and actual inference have not been tested in a live browser. Third-party runtime code is loaded from a pinned CDN version; use de-identified information only.
+
+# Justin's Book v0.5.0 — Kindness.exe Project
 
 A teacher resource studio created for the Kindness.exe Project by JustJason Designs. **Justin's Book** is the app name.
 
