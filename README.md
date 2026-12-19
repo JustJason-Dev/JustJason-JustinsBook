@@ -1,3 +1,7 @@
+# v0.5.3 — responsive AI
+
+AI model loading and inference run in a dedicated worker. CPU fallback requires confirmation; Stop AI terminates the worker and invokes regular generation. Idle timeout: 90 seconds; maximum per backend: five minutes. Large models can still cause system-wide memory pressure. Live inference not verified.
+
 # v0.5.2 — cache refresh
 Versioned AI scripts and visible release marker; service worker revalidates network assets. Existing fallback retained.
 
