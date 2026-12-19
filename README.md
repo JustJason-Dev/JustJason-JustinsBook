@@ -1,3 +1,7 @@
+# v0.5.1 — automatic generation fallback
+
+The AI button checks for a WebGPU adapter before trying GPU inference. If unavailable or initialization/generation fails, it attempts a smaller Qwen model via Transformers.js and single-threaded WebAssembly CPU inference. Both download model assets on first use; no paid API is required. CPU generation may be slow or fail on memory-limited devices. If local AI fails, the app uses the built-in curriculum or supplied source, or opens the online source chooser when enabled. If no source is available, paste a teaching passage. No IEP information is included in online search requests. Model/library downloads require internet access. Review all generated content and alignment. Live model inference has not been verified for this release; fallback dispatch is tested with mocks.
+
 # v0.5.0 update
 The AI button now uses WebLLM in the browser, with Qwen2.5-3B, downloaded on first use from external model hosting. Requires WebGPU and sufficient memory/storage. No paid API key is used by this button. The existing optional server is retained for compatibility but is not needed. AI outputs are drafts; review answers and alignment. Coin and fraction task visuals are included in print and Word exports when recognized. Other tasks retain text layouts. The model runtime and actual inference have not been tested in a live browser. Third-party runtime code is loaded from a pinned CDN version; use de-identified information only.
 
