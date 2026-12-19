@@ -1,3 +1,6 @@
+# v0.5.2 — cache refresh
+Versioned AI scripts and visible release marker; service worker revalidates network assets. Existing fallback retained.
+
 # v0.5.1 — automatic generation fallback
 
 The AI button checks for a WebGPU adapter before trying GPU inference. If unavailable or initialization/generation fails, it attempts a smaller Qwen model via Transformers.js and single-threaded WebAssembly CPU inference. Both download model assets on first use; no paid API is required. CPU generation may be slow or fail on memory-limited devices. If local AI fails, the app uses the built-in curriculum or supplied source, or opens the online source chooser when enabled. If no source is available, paste a teaching passage. No IEP information is included in online search requests. Model/library downloads require internet access. Review all generated content and alignment. Live model inference has not been verified for this release; fallback dispatch is tested with mocks.

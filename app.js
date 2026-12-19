@@ -367,4 +367,4 @@ $(".brand").onclick=e=>{e.preventDefault();selectRoute("studio")};
 modal.addEventListener("click",e=>{if(e.target===modal)closeModal()});
 initTheme();
 initializeWorkspace();
-if("serviceWorker" in navigator&&location.protocol!=="file:")navigator.serviceWorker.register("sw.js").catch(()=>{});
+if("serviceWorker" in navigator&&location.protocol!=="file:")navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(r=>r.update()).catch(()=>{});
